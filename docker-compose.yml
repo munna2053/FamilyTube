@@ -104,7 +104,7 @@ services:
     init: true
     stop_signal: SIGINT
     stop_grace_period: 30s
-    cpus: ${FAMILYTUBE_CONVERTER_CPUS:-4}
+    cpus: ${FAMILYTUBE_CONVERTER_CPUS:-2}
     command:
       - python
       - -u
@@ -112,7 +112,7 @@ services:
       - --media
       - /media
       - --threads
-      - "${FAMILYTUBE_CONVERTER_THREADS:-4}"
+      - "${FAMILYTUBE_CONVERTER_THREADS:-2}"
     volumes:
       - type: bind
         source: ${FAMILYTUBE_MEDIA_DIR:-./backend/media}
