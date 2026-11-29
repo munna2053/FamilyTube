@@ -25,6 +25,8 @@ data class VideoEntity(
         thumbnailUrl, libraryId, serverUrl, addedAtEpochMs)
 }
 
+data class VideoRank(val id: String, val recommendationOrder: Int)
+
 @Entity(tableName = "progress", primaryKeys = ["libraryId", "videoId"])
 data class ProgressEntity(val libraryId: String, val videoId: String, val positionMs: Long,
     val durationMs: Long, val updatedAtEpochMs: Long)
@@ -54,6 +56,12 @@ interface LibraryDao {
     suspend fun insertVideos(videos: List<VideoEntity>)
     @Query("UPDATE videos SET recommendationOrder = :rank WHERE libraryId = :library AND id = :video")
     suspend fun rank(library: String, video: String, rank: Int)
+    @Query("UPDATE videos SET recommendationOrder = 2147483647 WHERE libraryId = :library")
+    suspend fun clearRanks(library: String)
+    @Query("SELECT id, recommendationOrder FROM videos WHERE libraryId = :library AND recommendationOrder < 2147483647")
+    suspend fun ranks(library: String): List<VideoRank>
+    @Query("SELECT id, recommendationOrder FROM videos WHERE libraryId = :library AND recommendationOrder < 2147483647")
+    fun observeRanks(library: String): Flow<List<VideoRank>>
     @Query("SELECT * FROM progress WHERE libraryId = :id")
     fun progress(id: String): Flow<List<ProgressEntity>>
     @Query("SELECT * FROM progress WHERE libraryId = :library AND videoId = :video LIMIT 1")

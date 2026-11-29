@@ -6,7 +6,7 @@ Read [the architecture design](ARCHITECTURE.md) for the module structure, phone 
 
 Follow [the staged execution plan](EXECUTION_PLAN.md) for implementation order, deliverables, completion checks, and progress tracking. Agents should also read the repository [agent instructions](../AGENTS.md).
 
-Scope: no in-app mini-player. Shorts for small, short-form videos is planned after the first release.
+Scope: no in-app mini-player. The phone app has a Shorts tab (library videos under five minutes, vertical swipe, starting at 0:10 and looping, 120% zoom); TV Shorts is planned later.
 
 The [backend thumbnail worker](../backend/README.md#missing-thumbnail-worker) generates missing artwork in the background after successful library scans, preserves supplied posters, and stores generated images beside the backend database so the media mount remains read-only. Existing apps load these through `thumbnailUrl` on the next catalog refresh. Deployment remains a separate action.
 
@@ -18,7 +18,7 @@ See [S0 implementation notes](docs/IMPLEMENTATION_NOTES.md) for the observed too
 
 For signed phone/TV APKs, follow [the production build guide](docs/PRODUCTION_BUILD.md). It documents release build/lint commands, external keystores, Android Studio and command-line signing, signature checks and safe update behavior. Unsigned `assembleRelease` output requires signing before installation.
 
-Open this directory as the Android Studio project, or run the checked-in wrapper from `client/`. The checked-in daemon configuration requests Java 25; the verified local build used Android Studio's JBR 25 and an Android SDK with API 37 and build tools 36. JVM source compatibility remains Java 17. On this machine, set `JAVA_HOME` to `C:\Program Files\Android\Android Studio\jbr` and `ANDROID_HOME` to `C:\Users\Munna-Saudico\AppData\Local\Android\Sdk` in the shell before running:
+Open this directory as the Android Studio project, or run the checked-in wrapper from `client/`. The checked-in daemon configuration requests Java 25; the verified local build used Android Studio's JBR 25 and an Android SDK with API 37 and build tools 36. JVM source compatibility remains Java 17. On the current development machine, the toolchain lives entirely on `E:`: Android Studio at `E:\Android` (JBR 25 at `E:\Android\jbr`), the SDK at `E:\androidSDK`, AVDs at `E:\avd`, Android user data at `E:\android-user`, and the Gradle cache at `E:\gradle-home`. `ANDROID_HOME`, `ANDROID_AVD_HOME`, `ANDROID_USER_HOME` and `GRADLE_USER_HOME` are set as user environment variables. Set them explicitly in a shell that does not inherit them: without `ANDROID_USER_HOME`, Gradle creates and signs with a different debug key under `%USERPROFILE%\.android`, and existing installs reject the update; `JAVA_HOME` is not set globally because the system `java` is JDK 11, so set `$env:JAVA_HOME = 'E:\Android\jbr'` in the shell before running:
 
 ```powershell
 .\gradlew.bat :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -38,6 +38,8 @@ $env:ANDROID_SERIAL = 'emulator-5554'
 ```
 
 This command passed all 7 phone tests. Without `fixtureServer`, the real-player journey is skipped; the focused UI tests require no backend. The current suite has 7 UI tests and 2 real-player journeys; both real-player journeys restore the prior server address. Use a disposable emulator installation: Gradle's connected-test runner can reinstall/remove the target APK and its data. The fixture server uses its own media/catalog/watch database under ignored `build/`. Stop it with Ctrl+C after testing.
+
+The phone short-video restart and Shorts journeys need a faststart clip under five minutes. Pass it with `--short-sample <clip.mp4>`; the fixture adds it twice, last, as ids `short` and `short-2`, with the clip's real duration read from its MP4 header. Other fixture items keep an unknown duration, so they stay out of Shorts. Without the flag, those journeys are skipped. Use a fresh `--output` directory when adding the clip. For a physical phone, the fixture's `127.0.0.1` listener is reachable through `adb reverse tcp:<port> tcp:<port>` with `fixtureServer=http://127.0.0.1:<port>`; no LAN binding or firewall change is needed. On Windows, a second fixture can bind a port already held by another fixture, so check that the port is free first.
 
 For S5, the fixture needs at least 12 items; the verified run used 24. To preserve an existing TV installation, build test APKs and run instrumentation directly with `adb` instead of the connected-test runner:
 

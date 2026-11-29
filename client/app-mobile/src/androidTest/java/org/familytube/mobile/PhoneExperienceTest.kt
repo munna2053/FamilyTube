@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -103,7 +104,7 @@ class PhoneExperienceTest {
             FamilyTheme {
                 if (watching) Button(onClick = { watching = false }) { Text("Leave watch") }
                 else PhoneCatalog(CatalogState(videos = videos, allVideos = videos,
-                    progress = mapOf("0" to ProgressEntity("library", "0", 20_000, 100_000, 1))),
+                    progress = mapOf("0" to ProgressEntity("library", "0", 20_000, 600_000, 1))),
                     tab, { tab = it }, home, library, continuing, {}, {}, {}, {}, { watching = true })
             }
         }
@@ -114,6 +115,33 @@ class PhoneExperienceTest {
         compose.onNodeWithText("Home", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Continue watching").assertIsDisplayed()
         compose.onAllNodesWithText("Stories · Resume 0:20")[0].assertIsDisplayed()
+    }
+
+    @Test fun shortsTabSitsBetweenHomeAndLibraryAndBackReturnsHome() {
+        var tab by mutableStateOf("Home")
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            val home = rememberLazyListState()
+            val library = rememberLazyListState()
+            val continuing = rememberLazyListState()
+            FamilyTheme {
+                PhoneCatalog(CatalogState(videos = listOf(video), allVideos = listOf(video), query = "Family"), tab, { tab = it },
+                    home, library, continuing, {}, {}, {}, {}, {},
+                    shorts = { Text("Shorts feed", Modifier.testTag("shorts-slot")) })
+            }
+        }
+        val centres = listOf("Home", "Shorts", "Library").map {
+            compose.onNodeWithTag("tab:$it").fetchSemanticsNode().boundsInRoot.center.x
+        }
+        assertTrue("Shorts must sit between Home and Library: $centres", centres[0] < centres[1] && centres[1] < centres[2])
+        compose.onNodeWithTag("tab:Shorts").performClick()
+        compose.onNodeWithTag("shorts-slot").assertIsDisplayed()
+        compose.onNodeWithTag("catalog").assertDoesNotExist()
+        // The hidden search query must not capture Back while Shorts is showing.
+        compose.runOnIdle { back.onBackPressed() }
+        compose.runOnIdle { assertEquals("Home", tab) }
+        compose.onNodeWithTag("catalog").assertIsDisplayed()
     }
 
     @Test fun reopeningPopulatedSearchKeepsFieldAvailableWhileEditing() {

@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +49,17 @@ class MainActivity : ComponentActivity() {
                 val homeScroll = rememberLazyListState()
                 val libraryScroll = rememberLazyListState()
                 val continueScroll = rememberLazyListState()
+                // Structural equality keeps the feed stable across progress ticks that do not change it.
+                val shorts = remember(state.rankedVideos, state.progress) { shortsFeed(state.rankedVideos, state.progress) }
+                val shortsPager = rememberPagerState { shorts.size }
+                // A new ranking (Refresh, app start, or after 30 minutes away) shows Home from the top.
+                var shownRanking by rememberSaveable { mutableLongStateOf(state.rankingVersion) }
+                LaunchedEffect(state.rankingVersion) {
+                    if (state.rankingVersion > 0 && state.rankingVersion != shownRanking) {
+                        shownRanking = state.rankingVersion
+                        homeScroll.scrollToItem(0)
+                    }
+                }
                 val fullscreen = watchId != null && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                 DisposableEffect(fullscreen) {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -86,6 +98,12 @@ class MainActivity : ComponentActivity() {
                         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                 }
+                val shortsVisible = state.settingsLoaded && state.serverUrl.isNotBlank() && !showSettings &&
+                    watchId == null && tab == "Shorts"
+                LaunchedEffect(shortsVisible) {
+                    // Leaving Shorts saves progress and stops, like leaving watch. Recreation keeps it playing.
+                    if (!shortsVisible && watchId == null && playback.state.value.video != null) playback.stop()
+                }
                 BackHandler(enabled = watchId != null || showSettings) {
                     if (watchId != null) leaveWatch() else showSettings = false
                 }
@@ -100,9 +118,10 @@ class MainActivity : ComponentActivity() {
                         ServerSetup(settings, healthChecker) { showSettings = false }
                     }
                     else -> PhoneCatalog(state, tab, { tab = it }, homeScroll, libraryScroll, continueScroll,
-                        catalog::refresh, { showSettings = true }, catalog::setQuery, catalog::setCategory, ::select)
+                        catalog::refresh, { showSettings = true }, catalog::setQuery, catalog::setCategory, ::select,
+                        shorts = { PhoneShorts(shorts, state.loading, shortsPager, playback) })
                 }
-                KeepScreenAwake(watchId != null)
+                KeepScreenAwake(watchId != null || shortsVisible)
             }
         }
     }

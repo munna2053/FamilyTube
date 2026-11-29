@@ -97,5 +97,18 @@ class RecommendationTest(unittest.TestCase):
         self.assertLess(next(v['score'] for v in cooled if v['id'] == '0'), next(v['score'] for v in normal if v['id'] == '0'))
 
 
+    def test_new_upload_is_a_small_boost_and_one_new_folder_does_not_lead(self):
+        old = dict(id='same', category='A', addedAt=NOW - 60 * DAY)
+        boost = rank_videos([{**old, 'addedAt': NOW}], {}, NOW, 'seed')[0]['score'] - rank_videos([old], {}, NOW, 'seed')[0]['score']
+        self.assertGreater(boost, 0)
+        self.assertLessEqual(boost, 8.01)
+        # Forty videos from one folder added today, beside four older folders of ten each.
+        videos = [dict(id=f'new{i}', category='New', addedAt=NOW) for i in range(40)] + [
+            dict(id=f'{c}{i}', category=c, addedAt=NOW - 60 * DAY) for c in 'ABCD' for i in range(10)]
+        for seed in ('a', 'b', 'c', 'd'):
+            top = rank_videos(videos, {}, NOW, seed)[:10]
+            self.assertLessEqual(sum(v['category'] == 'New' for v in top), 3, seed)
+
+
 if __name__ == '__main__':
     unittest.main()

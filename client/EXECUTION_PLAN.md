@@ -10,7 +10,7 @@ First release: native Kotlin phone and TV apps, home-server streaming, familiar 
 
 The 2026-10-02 Next-video request brings the shared advance policy and phone/TV controls forward as a bounded increment after S4/S5. It does not depend on S6 caching. Autoplay is enabled by this request; its future PIN-gated preference remains S7 work.
 
-Shorts for small, short-form videos is planned after the first release. Offline downloads, shared profiles, PiP, and other optional features remain separate follow-up work.
+Phone Shorts was brought forward at the owner's request (2026-11-29); TV Shorts remains later. Offline downloads, shared profiles, PiP, and other optional features remain separate follow-up work.
 
 Stages are delivery checkpoints, not automatic requests for approval. When implementation is authorized, continue through the requested scope and maintain this tracker. The estimates should be set after the toolchain and actual test devices are known; stage completion is based on evidence, not elapsed time.
 
@@ -25,7 +25,7 @@ flowchart LR
     S5 --> S6
     S6 --> S7[7: Family controls and recovery]
     S7 --> S8[8: Release validation]
-    S8 --> S9[9: Shorts later]
+    S8 --> S9[9: Shorts]
 ```
 
 Phone and TV UI stages can be developed independently after shared contracts stabilize. This dependency diagram does not require multiple agents. Family-control and recovery work may start earlier where it does not depend on unfinished playback changes.
@@ -51,7 +51,7 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 | S6 | Version-safe caching, preloading, performance | S4, S5 | Not started |
 | S7 | Parent settings and failure recovery | S6 integration | Not started |
 | S8 | Verified phone/TV release artifacts | S0-S7 exit criteria | Not started |
-| S9 | Shorts experience | S8 and later-phase scope | Deferred |
+| S9 | Shorts experience | S8 and later-phase scope; phone part brought forward by request | In progress: phone implemented, TV not started |
 
 ## S0 - Establish readiness
 
@@ -162,7 +162,7 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 - Define local PIN setup, retry throttling, and parent recovery without claiming server-side authentication.
 - Handle permission denial, Wi-Fi without internet, server downtime, removed/replaced media, unsupported codecs, missing artwork, and disk pressure.
 - Use capped retries; preserve progress and present actionable retry/settings states.
-- Confirm initial-release boundaries: no mini-player, Shorts, downloads, shared profiles, or PiP.
+- Confirm initial-release boundaries: no mini-player, downloads, shared profiles, or PiP. Phone Shorts is in scope by the owner's 2026-11-29 request; TV Shorts is not.
 
 **Deliverables:** finished family settings and a failure/recovery checklist with results.
 
@@ -185,6 +185,8 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 
 ## S9 - Add Shorts in a later phase
 
+**Phone decisions (2026-11-29, owner request):** Shorts holds library videos under five minutes, by catalog duration, falling back to a saved duration when the catalog has none. It is a Shorts tab between Home and Library. Vertical swipes change the video; tap pauses or resumes; each short starts at 0:10 and loops from there; Back or another tab saves and stops; video is drawn at 120% zoom. Behavior details: [architecture](ARCHITECTURE.md), item 5 of the delivery sequence. Still open: TV interaction, Shorts preloading (after S6), parent controls or restrictions, and Shorts performance evidence.
+
 **Work, when this phase is requested**
 
 - Define what small videos means for this library: duration, aspect ratio, and/or file size. Set limits from the actual content and devices rather than guessing now.
@@ -198,6 +200,50 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 **Exit checks:** quick navigation has no overlapping audio, unbounded preload growth, or stale selection takeover; only parent-supplied library content appears; Back saves/stops as specified; first-release regular-video journeys still pass. Add Shorts-specific device performance evidence.
 
 ## Progress record
+
+### 2026-11-29 - Refresh reshuffles quickly; related videos per video
+
+- **Problems (owner report):** "More from your library" showed the same few videos for every video. Related was the global top 5, and autoplay took its first item, so it could bounce between two videos. Refresh did re-rank, but it took 12.1 s on the home server (20 full 50-item pages, about 0.6 s each; the catalog itself 0.08 s). Home was anchored to the item on screen, so the new order was easy to miss.
+- **Changed areas:** Backend: `GET /api/recommendations?ids=1` returns IDs and scores only, `limit` up to 5000. Existing parameters, limits and responses are unchanged. Client: compact ranking request with a fallback to 50-item pages on HTTP 400; ranking refresh logged (`FamilyTubeCatalog`); `CatalogState.rankingVersion`, with phone Home scrolling to the top once per new ranking (not on rotation); `relatedVideos` (folder playlist order alternating with the Home feed after the current position, recently watched last, 10 items), used by phone and TV through `CatalogRepository.related`.
+- **Checks/results:** Backend suite 47 tests OK (1 skipped), with compact-mode and limit cases added. `:core:data:testDebugUnitTest` 10 passed (new related case). Phone and TV lint have no errors. Phone emulator: 12/12 phone instrumentation and `:core:data:connectedDebugAndroidTest` 4/4, including the offline related test. TV emulator: 7/7. Fixture on port 8766 with the updated backend; compact response verified (26 items, `id`/`recommendationScore` only).
+- **Device evidence (phone emulator on the home server, old backend):** Refresh replaced the stored top 6 completely; new ranking stored 12.1 s after the tap through the fallback path. Two different videos showed different related lists, each led by the next video of its own folder.
+- **Limits/next:** The one-request refresh and the +8 recency weight need the backend redeployed on the home server (not done here); refresh time after that is not yet measured. The phone's debug install still needs the one-time reinstall.
+
+### 2026-11-29 - Home follows recommendations; new uploads are a small boost
+
+- **Problem (owner report):** Phone Home showed only one folder. The client listed Home newest first (`addedAtEpochMs DESC`) and used the server ranking only for related/next videos, fetching only its first 20 items. On the owner's library, all of the top 20 newest came from ChuChuTV Bangla Rhymes, added about 9 days earlier. The backend's own ranking for a new device already spread its top 20 across many folders.
+- **Changed areas:** Backend `recentlyAdded` weight 20 → 8, with the same 14-day decay; API unchanged. In a simulation on the owner's catalog with two folders (26% of videos) uploaded today, their top-20 share went from 6/20 to 4/20 (the share with no recency signal); top-50 is 11.9/50 vs 9.9/50 with none. Client: `collectRanking` pages the whole snapshot (one session, bounded); `refreshRecommendations` replaces ranks in one transaction; catalog refresh keeps ranks; `homeOrder` (rank, then folder-alternating unranked); `CatalogState.homeVideos`/`rankedVideos`; phone Home, TV Home rows and Shorts use them; Library unchanged; re-ranking throttled to start, manual refresh, or 30 minutes.
+- **Checks/results:** Backend `python -m unittest discover -s backend -p "test_*.py"`: 47 tests, OK (1 skipped). The new recency test fails at the old weight (boost 19.7; 4 new videos in a top 10) and passes at 8. `:core:data:testDebugUnitTest` 9 passed (Home order, paging/session/bound). Phone and TV lint have no errors. Phone emulator (API 37): 12/12 phone instrumentation, `:core:data:connectedDebugAndroidTest` 4/4. TV emulator (`FamilyTube_TV_API36`): 7/7 TV instrumentation. Fixture on port 8766 with the updated backend.
+- **Device evidence:** The owner had pointed the phone emulator at the home server. After install, the app's database held ranks for all 957 videos (the full paged snapshot). Home's top 20 spanned 12 folders, at most 2 each, where newest first gave 20 from one folder. The screenshot shows ChuChuTV, Bengali Kids Cartoon, then another folder at the top.
+- **Limits/next:** The home server still runs the old backend scoring (weight 20) until the owner redeploys it (`docker compose build --pull`, `docker compose up -d`, per `backend/DEPLOYMENT.md`); not deployed here. Related and next videos still use the global ranking, not one specific to the current video. The phone's debug install still needs the one-time reinstall noted below.
+
+### 2026-11-29 - Shorts start at 0:10; emulator verification
+
+- **Changed areas:** `SHORTS_START_MS`/`shortsStartMs` in `core:model` (10 s, or 0 when the duration is unknown or 20 s or less). `PlaybackCoordinator.play(video, loop, startAtMs)` sets a per-selection `ClippingConfiguration` start, so the loop restarts at 0:10. Position, duration, seek and persisted progress add the clip start back, keeping whole-file time. Shorts uses it; ordinary watch passes 0 and is unchanged.
+- **Checks/results:** `:core:data:testDebugUnitTest` 7 passed. On `FamilyTube_Phone_API37` (API 37), with the fixture on port 8766 (`--short-sample`, 26 items), the phone instrumentation passed 12 of 12, including the Shorts journey (starts at 10–14 s, swipe up and down on one player, tap pause/resume, loop wraps back to 10–14 s, Back stops) and the tab-order/Back test. The fixture recorded both clips at about 10 s of 150.016 s. `:core:playback:connectedDebugAndroidTest` passed. A manual screenshot shows the 16:9 clip at 1080×729 px on a 1080 px-wide screen (120% of fit) and the progress bar starting near 0:10. Back left the media session at `NONE`. The emulator's server address was restored to `http://10.0.2.2:8765`. Logs: `build/emu-shorts.log`, `build/emu-phone-shorts-suite.log`.
+- **Signing note:** Earlier builds this session ran without `ANDROID_USER_HOME`, so Gradle created and used `C:\Users\Munna-Saudico\.android\debug.keystore`. The phone's current debug install (13:54) carries that key. Rebuilt with `ANDROID_USER_HOME=E:\android-user`, the documented debug key, which the emulator install uses. Updating the phone from the normal setup therefore needs a one-time uninstall of the debug app.
+- **Limits/next:** Emulator evidence only for this increment; the owner's manual phone check is pending. No Shorts preloading, TV Shorts or performance evidence.
+
+### 2026-11-29 - Phone Shorts (S9 phone part, by owner request)
+
+- **Changed areas:** `core:model` `isShortVideo`/`SHORT_VIDEO_LIMIT_MS` shared by the restart rule and the feed; `core:data` `shortsFeed`; `PlaybackCoordinator.play(video, loop)` sets per-selection `REPEAT_MODE_ONE`, kept across background release and resume. Phone: `PhoneShorts.kt` (vertical pager, settled page plays, posters on adjacent pages, tap pause/resume, 120% zoom on a TextureView frame, feed anchored by video ID); Shorts tab between Home and Library; Back or another tab saves and stops; the screen stays awake while a short plays. The fixture's `--short-sample` adds two short clips with their MP4-header duration. No backend or API change; TV is unchanged.
+- **Checks/results:** `:core:data:testDebugUnitTest` 6 passed (new feed case: catalog duration first, saved-duration fallback, 5:00 excluded, NaN excluded); `:core:playback:testDebugUnitTest` passed; phone/TV debug and phone test APKs assembled; `:app-mobile:lintDebug` 0 errors. The real catalog on the owner's server had durations for 953 of 957 videos, 629 under five minutes (read-only `GET /api/videos`).
+- **Device:** Debug build installed in place on the Redmi 15 (13:54) for the owner's manual check against the home server. The new instrumentation (`PhoneExperienceTest#shortsTabSitsBetweenHomeAndLibraryAndBackReturnsHome`, `PhonePlaybackTest#shortsSwipeChangesVideoWithOnePlayerLoopsAndLeavingStops`) compiles but has not run on any device.
+- **Limits/next:** Owner's manual result pending. Run the phone suite with the screen kept unlocked, preferably on an emulator too. No Shorts preloading (each swipe prepares on settle, S6), no TV Shorts, no Shorts parent controls, no performance evidence.
+
+### 2026-11-29 - Short videos always start from the beginning
+
+- **Changed areas:** Shared `resumePositionMs` in `core:model` returns 0 when the known saved duration is under five minutes (`SHORT_VIDEO_RESTART_MS`, since renamed `SHORT_VIDEO_LIMIT_MS` with `isShortVideo`); the existing final-10-seconds/95% rule still applies to longer videos, and an unknown duration keeps the saved position. Playback start, phone/TV resume labels and Continue watching all use this one rule, so short videos no longer show "Resume" or appear in Continue watching. Progress is still saved and synced. No backend or API change. Unit and instrumentation fixtures that used 100-second durations to represent resumable videos now use 10 minutes.
+- **Checks/results:** With JBR 25 and `ANDROID_HOME=E:\androidSDK`: `:core:data:testDebugUnitTest` passed (5 tests, including a new short-video case at 100 s, 299.999 s and exactly 300 s); phone/TV debug APKs and instrumentation-test APKs assembled.
+- **Device evidence (Redmi 15, HyperOS 2 / Android 15, wireless adb):** The production-signed app was uninstalled with the owner's approval, and the debug app/test APKs were installed (HyperOS requires an on-screen confirmation for each). Fixture: `tools/emulator_fixture.py --items 24 --posters --short-sample` with a 2:30 stream-copied cut of the faststart sample, output `build/device-fixture`, port 8766 through `adb reverse`. The new `PhonePlaybackTest#shortVideoStartsFromBeginningDespiteSavedProgress` passed: 0:42 was stored locally, the card showed no resume label, and reselecting started below 10 s. The fixture recorded duration 150.016 s and a final position of 0.014 s for `short`. Log: `build/device-phone-short.log`.
+- **Limits/next:** Full phone suite runs on this phone did not complete. The first focused UI test waited with the launcher in front, and a later `PhonePlaybackTest` class run stalled when the phone locked (60 s screen timeout; HyperOS blocks adb input injection, so the screen cannot be woken remotely). These were stopped; no failure was observed. The other phone tests, the TV suites and the near-threshold long-video resume check on device remain to be re-run with the screen kept unlocked. The emulator fixture sample (about 9:56) remains above the threshold, so the existing long-video resume journeys are unaffected by design.
+
+### 2026-11-26 - E-drive toolchain and emulator re-verification
+
+- **Changed areas:** New machine toolchain on `E:` (Android Studio `E:\Android`, SDK `E:\androidSDK` with cmdline-tools, AVDs `E:\avd`, Android user home `E:\android-user`, Gradle home `E:\gradle-home`). Created `FamilyTube_Phone_API37` (`android-37.0;google_apis;x86_64`, medium_phone, 4 GiB, host GPU) and `FamilyTube_TV_API36` (`android-36;google-tv;x86_64`, tv_1080p, 4 GiB, host GPU). Fixed `PhonePlaybackTest` cleanup to skip restoring a blank prior server origin, matching `TvPlaybackTest`; on a fresh install the unconditional restore threw from `finally` and masked the test result. No app code changed.
+- **Checks/results:** With JBR 25.0.4: both debug APKs and test APKs assembled; 12 shared JVM unit tests passed; `:app-mobile:lintDebug` and `:app-tv:lintDebug` passed (warnings only: target API 36, cleartext LAN config, dependency-version notices, one ModifierParameter on TV). Shared-module instrumentation passed on both emulators (`core:data` 4, `core:playback` 1 each). Phone instrumentation: first run 8/9 (the cleanup failure above); after the fix and `pm clear`, 9/9 passed. TV instrumentation: 7/7 passed with the real-player journey.
+- **Fixture:** `tools/emulator_fixture.py` at port 8765, 24 items with posters, output under ignored `build/emu-fixture/`. Sample: Blender `BigBuckBunny_320x180.mp4` (now distributed as `.mp4.zip`, 64,657,027 bytes), made faststart offline by moving `moov` ahead of `mdat` and shifting 42,264 `stco` offsets; `mdat` bytes verified identical. Logs: `build/emu-phone-tests.log`, `build/emu-phone-tests-rerun.log`, `build/emu-tv-tests.log`, `build/emu-core-lint.log`.
+- **Limits/next:** Emulator evidence only (TV now API 36 rather than the earlier API 34 image); no physical-device or performance claim. S6 remains the next unstarted Android stage; requested recommendation updates are next.
 
 ### 2026-10-03 - MeTube and Samba completed
 
