@@ -21,7 +21,7 @@ import coil3.compose.AsyncImage
 import org.familytube.core.designsystem.FamilyColors
 import org.familytube.core.model.Video
 
-internal enum class Glyph { PLAY, PAUSE, BACK, SEARCH, SERVER, HOME, LIBRARY, EXPAND, COLLAPSE, REWIND, FORWARD, NEXT, REFRESH, CLOSE }
+internal enum class Glyph { PLAY, PAUSE, BACK, SEARCH, SERVER, HOME, SHORTS, LIBRARY, EXPAND, COLLAPSE, REWIND, FORWARD, NEXT, REFRESH, CLOSE }
 
 @Composable
 internal fun FamilyIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = FamilyColors.text) {
@@ -50,6 +50,11 @@ internal fun FamilyIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Colo
                 }
             }
             Glyph.HOME -> { polygon(2f, 11f, 12f, 2f, 22f, 11f, 19f, 11f, 19f, 22f, 14f, 22f, 14f, 15f, 10f, 15f, 10f, 22f, 5f, 22f, 5f, 11f) }
+            Glyph.SHORTS -> {
+                drawRoundRect(color, Offset(6 * unit, 2 * unit), androidx.compose.ui.geometry.Size(12 * unit, 20 * unit),
+                    androidx.compose.ui.geometry.CornerRadius(3 * unit), style = Stroke(2 * unit))
+                polygon(10f, 8.5f, 15f, 12f, 10f, 15.5f)
+            }
             Glyph.LIBRARY -> {
                 line(2f, 5f, 19f, 5f); line(2f, 9f, 2f, 22f); line(2f, 22f, 19f, 22f)
                 drawRect(color, Offset(6 * unit, 8 * unit), androidx.compose.ui.geometry.Size(16 * unit, 11 * unit), style = Stroke(2 * unit))

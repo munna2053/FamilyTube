@@ -112,7 +112,7 @@ class TvExperienceTest {
             TvTheme {
                 if (watching) TvWatchControls(videos[8], PlaybackState(videos[8], PlaybackPhase.PAUSED, 20_000, 100_000), emptyList(), {}, {}, {}, { watching = false }, {})
                 else TvCatalogScreen(CatalogState(libraryId = "fixture", videos = videos, allVideos = videos,
-                    progress = mapOf("0" to ProgressEntity("", "0", 20_000, 100_000, 1))), memory, {}, {}, {}, {}, { watching = true })
+                    progress = mapOf("0" to ProgressEntity("", "0", 20_000, 600_000, 1))), memory, {}, {}, {}, {}, { watching = true })
             }
         }
         compose.onNodeWithText("Continue watching").assertIsDisplayed()

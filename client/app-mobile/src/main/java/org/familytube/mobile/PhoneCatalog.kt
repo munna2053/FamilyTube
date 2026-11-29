@@ -23,19 +23,23 @@ import org.familytube.core.model.resumePositionMs
 internal fun PhoneCatalog(state: CatalogState, tab: String, onTab: (String) -> Unit,
     homeScroll: LazyListState, libraryScroll: LazyListState, continueScroll: LazyListState,
     onRefresh: () -> Unit, onSettings: () -> Unit, onQuery: (String) -> Unit,
-    onCategory: (String) -> Unit, onSelect: (Video) -> Unit) {
+    onCategory: (String) -> Unit, onSelect: (Video) -> Unit, shorts: @Composable () -> Unit = {}) {
     var searching by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = searching || state.query.isNotBlank()) { onQuery(""); searching = false }
+    BackHandler(enabled = tab != "Shorts" && (searching || state.query.isNotBlank())) { onQuery(""); searching = false }
+    BackHandler(enabled = tab == "Shorts") { onTab("Home") }
     Scaffold(containerColor = FamilyColors.background, bottomBar = {
         NavigationBar(containerColor = FamilyColors.background) {
-            for ((name, icon) in listOf("Home" to Glyph.HOME, "Library" to Glyph.LIBRARY)) {
-                NavigationBarItem(selected = tab == name, onClick = { onTab(name) },
+            for ((name, icon) in listOf("Home" to Glyph.HOME, "Shorts" to Glyph.SHORTS, "Library" to Glyph.LIBRARY)) {
+                NavigationBarItem(selected = tab == name, onClick = { onTab(name) }, modifier = Modifier.testTag("tab:$name"),
                     colors = NavigationBarItemDefaults.colors(indicatorColor = FamilyColors.accent.copy(alpha = .15f)),
                     icon = { FamilyIcon(icon, color = if (tab == name) FamilyColors.accent else FamilyColors.muted) }, label = { Text(name) })
             }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        if (tab == "Shorts") Box(Modifier.fillMaxSize().padding(padding)) { shorts() }
+        else Column(Modifier.fillMaxSize().padding(padding)) {
+            // Home follows server recommendations; Library lists newest first.
+            val listed = if (tab == "Home") state.homeVideos else state.videos
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = FamilyColors.accent, shape = RoundedCornerShape(7.dp)) { FamilyIcon(Glyph.PLAY, Modifier.padding(6.dp)) }
                 Text("FamilyTube", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
@@ -85,10 +89,10 @@ internal fun PhoneCatalog(state: CatalogState, tab: String, onTab: (String) -> U
                 item(key = "heading") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(if (tab == "Home") "From your library" else "All videos", style = MaterialTheme.typography.titleMedium)
-                        Text("${state.videos.size} ${if (state.videos.size == 1) "video" else "videos"}", style = MaterialTheme.typography.bodySmall, color = FamilyColors.muted)
+                        Text("${listed.size} ${if (listed.size == 1) "video" else "videos"}", style = MaterialTheme.typography.bodySmall, color = FamilyColors.muted)
                     }
                 }
-                if (!state.loading && state.videos.isEmpty()) item(key = "empty") {
+                if (!state.loading && listed.isEmpty()) item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         FamilyIcon(Glyph.LIBRARY, Modifier.size(48.dp), FamilyColors.muted)
                         Text(if (state.query.isNotBlank() || state.category.isNotBlank()) "No matching videos"
@@ -98,7 +102,7 @@ internal fun PhoneCatalog(state: CatalogState, tab: String, onTab: (String) -> U
                             else "Add videos to your home server, then refresh.", color = FamilyColors.muted)
                     }
                 }
-                items(state.videos, key = { "video:${it.id}" }, contentType = { "video" }) { video ->
+                items(listed, key = { "video:${it.id}" }, contentType = { "video" }) { video ->
                     VideoCard(video, state.progress[video.id], { onSelect(video) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 }
             }

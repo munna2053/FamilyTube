@@ -111,6 +111,17 @@ An unsupported/corrupt video, unwritable output folder, timeout, or missing FFmp
 | `GET` / `HEAD /generated-thumbnails/{hash}.jpg?v=...` | Serve finished generated artwork with the existing image-cache policy |
 | `GET` / `HEAD /thumbnails/{path}?v=...` | Existing supplied-artwork route, unchanged |
 
+## Recommendations
+
+`GET /api/recommendations` (requires `X-Device-ID`) ranks the whole library for that device and stores the ranking as a snapshot for one day. Each request without `session` starts a new snapshot with a new random seed, so a new request reshuffles. Later pages pass the returned `sessionId` and `nextOffset`.
+
+| Query | Behavior |
+| --- | --- |
+| `limit`, `offset`, `session`, `exclude` | Full video items, 20 per page by default, at most 50 |
+| `ids=1` | Compact items (`id`, `recommendationScore`) only. Default and maximum `limit` 5000, so one request normally returns the whole ranking (about 50 KB for 1,000 videos, versus about 2.3 MB of full items) |
+
+The score adds most-watched (25), recent views (20, 7-day decay), random (25, per snapshot), discovery (10, unwatched first) and recently added (8 on the day added, 14-day decay). It is reduced for a video watched in the last two hours, and divided down for each earlier pick from the same folder, so no single folder, including a newly added one, fills the top. Servers before `ids=1` reject the larger limit with 400; the Android client then reads 50-item pages.
+
 POST uses the same valid `X-Device-ID` requirement as existing mutations; this is not authentication. No internal artwork paths/flags are added to public catalog entries; only the existing `thumbnailUrl` becomes populated.
 
 ## Verification

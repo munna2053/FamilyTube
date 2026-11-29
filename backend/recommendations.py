@@ -9,7 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 DAY = 86400000
-WEIGHTS = dict(mostWatched=25, recentViews=20, recentlyAdded=20, random=25, discovery=10)
+# New uploads get a small, fading nudge (+8 on the day added, about half after ten days), not a lead:
+# a folder added in one batch must not crowd out the rest of the library.
+WEIGHTS = dict(mostWatched=25, recentViews=20, recentlyAdded=8, random=25, discovery=10)
 
 
 def rank_videos(videos, history, now, seed):

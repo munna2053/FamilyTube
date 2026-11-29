@@ -27,6 +27,7 @@ PALETTES = [
     ["#FDCB6E", "#F39C12"],
 ]
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm"}
+MAX_COMPACT_RECOMMENDATIONS = 5000
 DOWNLOAD_PRIVATE_DIRS = {'.metube', '.metube-tmp'}
 
 
@@ -243,14 +244,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.send_json({'history': self.store.history(device)})
                     return
                 query = parse_qs(urlparse(self.path).query)
+                # ids=1 returns only IDs and scores, so a client can read a whole ranking in one request.
+                compact = query.get('ids', ['0'])[0] == '1'
                 offset = int(query.get('offset', ['0'])[0])
-                limit = int(query.get('limit', ['20'])[0])
-                if offset < 0 or not 1 <= limit <= 50:
+                limit = int(query.get('limit', [str(MAX_COMPACT_RECOMMENDATIONS) if compact else '20'])[0])
+                if offset < 0 or not 1 <= limit <= (MAX_COMPACT_RECOMMENDATIONS if compact else 50):
                     raise ValueError('Invalid page size or offset.')
-                self.send_json(self.store.recommendations(device, self.public_videos(),
-                                                          session=query.get('session', [None])[
+                result = self.store.recommendations(device, self.public_videos(),
+                                                    session=query.get('session', [None])[
                     0], offset=offset, limit=limit,
-                    exclude=query.get('exclude', [''])[0]))
+                    exclude=query.get('exclude', [''])[0])
+                if compact:
+                    result['items'] = [{'id': item['id'], 'recommendationScore': item['recommendationScore']}
+                                       for item in result['items']]
+                self.send_json(result)
             except LookupError as error:
                 self.send_json({'error': str(error)}, 410)
             except (ValueError, TypeError, OverflowError) as error:

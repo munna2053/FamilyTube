@@ -266,6 +266,14 @@ class MediaServerTest(unittest.TestCase):
         self.assertIsNone(second['nextOffset'])
         _, _, body = self.request('GET', '/api/recommendations?exclude=' + quote(videos[0]['id']), headers)
         self.assertEqual([v['id'] for v in json.loads(body)['items']], [videos[1]['id']])
+        # Compact mode: the whole ranking in one response, IDs and scores only.
+        _, _, body = self.request('GET', '/api/recommendations?ids=1', headers)
+        compact = json.loads(body)
+        self.assertEqual(sorted(v['id'] for v in compact['items']), sorted(v['id'] for v in videos))
+        self.assertTrue(all(set(v) == {'id', 'recommendationScore'} for v in compact['items']))
+        self.assertIsNone(compact['nextOffset'])
+        _, _, body = self.request('GET', f"/api/recommendations?ids=1&limit=1&offset=1&session={compact['sessionId']}", headers)
+        self.assertEqual(json.loads(body)['items'][0]['id'], compact['items'][1]['id'])
         other = {'X-Device-ID': 'other-device-123'}
         self.assertEqual(self.request('GET', f"/api/recommendations?session={first['sessionId']}", other)[0], 410)
         self.assertEqual(json.loads(self.request('GET', '/api/watch/history', other)[2])['history'], {})
@@ -273,7 +281,7 @@ class MediaServerTest(unittest.TestCase):
     def test_api_rejects_bad_events_and_pagination(self):
         headers = {'X-Device-ID': 'test-device-123'}
         self.assertEqual(self.request('GET', '/api/recommendations')[0], 400)
-        for query in ('limit=0', 'limit=1000', 'offset=-1', 'offset=2', 'limit=nope'):
+        for query in ('limit=0', 'limit=1000', 'offset=-1', 'offset=2', 'limit=nope', 'ids=1&limit=5001', 'ids=1&limit=0'):
             self.assertEqual(self.request('GET', '/api/recommendations?' + query, headers)[0], 400)
         for body in ('[]', '{bad', '{}'):
             self.assertIn(self.request('POST', '/api/watch', headers, body)[0], (400, 404))

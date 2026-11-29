@@ -50,6 +50,13 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
     val nextState = nextVideo.state
     private var selectionJob: Job? = null
     private var switching = false
+    /** Per selection: Shorts repeat the current item; ordinary watch playback ends and may advance. */
+    private var looping = false
+    /**
+     * Per selection: the player sees a clip starting here, so loops restart at it too. Positions in
+     * [state], [seekTo] and saved progress stay in whole-file time.
+     */
+    private var clipStartMs = 0L
 
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
@@ -105,8 +112,10 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         return created
     }
 
-    fun play(video: Video) {
+    fun play(video: Video, loop: Boolean = false, startAtMs: Long = 0) {
         stop()
+        looping = loop
+        clipStartMs = startAtMs.coerceAtLeast(0)
         val token = ++selection
         startedAtMs = SystemClock.elapsedRealtime()
         mutableState.value = PlaybackState(video = video, phase = PlaybackPhase.PREPARING)
@@ -124,8 +133,11 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         val player = ensurePlayer()
         switching = true
         try {
-            player.setMediaItem(MediaItem.Builder().setMediaId("${video.id}#$selection")
-                .setUri(video.streamUrl).build(), positionMs)
+            val item = MediaItem.Builder().setMediaId("${video.id}#$selection").setUri(video.streamUrl)
+            if (clipStartMs > 0) item.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clipStartMs).build())
+            player.setMediaItem(item.build(), (positionMs - clipStartMs).coerceAtLeast(0))
+            player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             player.prepare()
             player.play()
         } finally { switching = false }
@@ -138,7 +150,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         val video = mutableState.value.video ?: return
         if (exoPlayer == null) {
             if (selectionJob?.isActive == true) return
-            if (watchSession == null) { play(video); return }
+            if (watchSession == null) { play(video, looping, clipStartMs); return }
             startPlayer(video, mutableState.value.positionMs)
             return
         }
@@ -160,7 +172,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
 
     fun seekTo(positionMs: Long) {
         nextVideo.cancel()
-        exoPlayer?.seekTo(positionMs.coerceAtLeast(0))
+        exoPlayer?.seekTo((positionMs - clipStartMs).coerceAtLeast(0))
         samplePosition()
     }
 
@@ -168,8 +180,8 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         watchSession?.sample(SystemClock.elapsedRealtime())
         val player = exoPlayer ?: return
         mutableState.value = mutableState.value.copy(
-            positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0,
+            positionMs = player.currentPosition.coerceAtLeast(0) + clipStartMs,
+            durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.plus(clipStartMs) ?: 0,
         )
         if (player.isPlaying && SystemClock.elapsedRealtime() - lastSavedMs >= 5_000) persistProgress()
     }
@@ -180,8 +192,8 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         val now = SystemClock.elapsedRealtime()
         currentSession.sample(now)
         val player = exoPlayer
-        val position = player?.currentPosition?.coerceAtLeast(0) ?: mutableState.value.positionMs
-        val duration = player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET } ?: mutableState.value.durationMs
+        val position = player?.currentPosition?.coerceAtLeast(0)?.plus(clipStartMs) ?: mutableState.value.positionMs
+        val duration = player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET }?.plus(clipStartMs) ?: mutableState.value.durationMs
         persistence.save(WatchSnapshot(video.libraryId, video.id, currentSession.id,
             currentSession.nextSequence(), position, duration, currentSession.watchedMs, System.currentTimeMillis()))
         lastSavedMs = now
@@ -195,6 +207,8 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         selectionJob = null
         selection++
         watchSession = null
+        looping = false
+        clipStartMs = 0
         switching = true
         try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } finally { switching = false }
         mutableState.value = PlaybackState()

@@ -16,6 +16,20 @@ from backend.catalog_scan import CatalogScanner
 from backend.recommendations import WatchStore
 
 
+def mp4_duration_seconds(path):
+    """Movie-header duration of a faststart MP4, like the catalog metadata a real library supplies."""
+    with open(path, "rb") as handle:
+        data = handle.read(4 * 1024 * 1024)
+    index = data.find(b"mvhd")
+    if index < 0:
+        raise ValueError(f"No mvhd header near the start of {path}; prepare it as faststart")
+    if data[index + 4] == 1:
+        timescale, duration = struct.unpack(">IQ", data[index + 24:index + 36])
+    else:
+        timescale, duration = struct.unpack(">II", data[index + 16:index + 24])
+    return round(duration / timescale, 3)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sample", type=Path, required=True)
@@ -23,6 +37,9 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--items", type=int, default=2, help="2-24 catalog entries for scrolling checks")
     parser.add_argument("--posters", action="store_true", help="Generate deterministic PNG fixture artwork")
+    parser.add_argument("--short-sample", type=Path,
+                        help="Optional clip under five minutes, added last as ids 'short' and 'short-2' "
+                             "for restart and Shorts checks")
     args = parser.parse_args()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -59,6 +76,18 @@ def main():
             target.with_suffix(".png").write_bytes(b"\x89PNG\r\n\x1a\n" +
                 chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
                 chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    if args.short_sample:
+        short_duration = mp4_duration_seconds(args.short_sample)
+        first = media / "Songs" / "short-clip.mp4"
+        if not first.exists():
+            shutil.copyfile(args.short_sample, first)
+        for name, video_id, title in (("short-clip.mp4", "short", "Short Clip"),
+                                      ("short-clip-2.mp4", "short-2", "Short Clip 2")):
+            target = media / "Songs" / name
+            if not target.exists():
+                os.link(first, target)
+            entries.append({"file": target.relative_to(media).as_posix(), "id": video_id,
+                            "title": title, "duration": short_duration})
     catalog.write_text(json.dumps(entries), encoding="utf-8")
     store = WatchStore(root / "watch.sqlite3")
     scanner = CatalogScanner(store, lambda: list_videos(media, catalog))

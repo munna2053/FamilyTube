@@ -16,8 +16,8 @@ class PlaybackViewModel @Inject constructor(private val coordinator: PlaybackCoo
     val nextState = coordinator.nextState
     private var positionJob: Job? = null
 
-    fun play(video: Video) {
-        coordinator.play(video)
+    fun play(video: Video, loop: Boolean = false, startAtMs: Long = 0) {
+        coordinator.play(video, loop, startAtMs)
         startPositionUpdates()
     }
 

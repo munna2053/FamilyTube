@@ -69,7 +69,9 @@ internal fun TvCatalogScreen(state: CatalogState, memory: TvBrowseMemory, onRefr
     val results = remember { FocusRequester() }
     val cards = remember { mutableMapOf<String, FocusRequester>() }
     val navIndex = listOf("Home", "Library", "Search").indexOf(memory.page).coerceAtLeast(0)
-    val rows = remember(state.videos, state.progress, memory.page) {
+    val rows = remember(state.videos, state.homeVideos, state.progress, memory.page) {
+        // Home rows follow server recommendations; Library lists newest first.
+        val listed = if (memory.page == "Home") state.homeVideos else state.videos
         buildList {
             if (memory.page == "Home" && state.query.isBlank() && state.category.isBlank()) {
                 val continuing = state.videos.filter { v -> state.progress[v.id]?.let {
@@ -77,7 +79,7 @@ internal fun TvCatalogScreen(state: CatalogState, memory: TvBrowseMemory, onRefr
                 } == true }.sortedByDescending { state.progress[it.id]?.updatedAtEpochMs ?: 0 }
                 if (continuing.isNotEmpty()) add(BrowseRow("continue", "Continue watching", continuing))
             }
-            state.videos.groupBy { it.category.ifBlank { "Videos" } }.forEach { (category, videos) ->
+            listed.groupBy { it.category.ifBlank { "Videos" } }.forEach { (category, videos) ->
                 add(BrowseRow("category:$category", category, videos))
             }
         }
