@@ -31,11 +31,10 @@ import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import org.familytube.core.data.secondsToMs
+import org.familytube.core.data.shortsStartAt
 import org.familytube.core.designsystem.FamilyColors
 import org.familytube.core.model.SHORTS_START_MS
 import org.familytube.core.model.Video
-import org.familytube.core.model.shortsStartMs
 import org.familytube.core.playback.PlaybackPhase
 import org.familytube.core.playback.PlaybackViewModel
 import org.familytube.core.playback.PreloadItem
@@ -169,9 +168,7 @@ private fun ShortProgress(playback: PlaybackViewModel) {
     }
 }
 
-/** Shorts loop and start at [SHORTS_START_MS] when the catalog duration allows it. */
-private fun shortsStartAt(video: Video) = shortsStartMs(secondsToMs(video.durationSeconds))
-
+/** Shorts loop; library videos start at [SHORTS_START_MS] when long enough, Shorts-only folder videos at 0:00. */
 private fun PlaybackViewModel.playShort(video: Video) = play(video, loop = true, startAtMs = shortsStartAt(video))
 
 /** Lays the content out at [zoom] times the available size, centred; the caller clips what overflows. */

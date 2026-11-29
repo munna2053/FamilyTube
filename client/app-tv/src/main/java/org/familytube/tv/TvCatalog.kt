@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
@@ -129,6 +132,7 @@ internal fun TvCatalogScreen(state: CatalogState, memory: TvBrowseMemory, onRefr
     BackHandler(enabled = memory.page != "Home") {
         onQuery(""); onCategory(""); memory.page = "Home"; navigation[0].requestFocus()
     }
+    // Runs after the on-screen keyboard, which uses Up/Down for its own keys while open.
     fun searchKey(event: KeyEvent): Boolean = when (event.key) {
         Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) { keyboard?.hide(); results.requestFocus() }; true }
         Key.DirectionUp -> { if (event.type == KeyEventType.KeyDown) { keyboard?.hide(); navigation[2].requestFocus() }; true }
@@ -168,7 +172,9 @@ internal fun TvCatalogScreen(state: CatalogState, memory: TvBrowseMemory, onRefr
                 Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(state.query, onQuery, singleLine = true,
                         textStyle = TextStyle(color = FamilyColors.text, fontSize = 20.sp), cursorBrush = SolidColor(FamilyColors.accent),
-                        modifier = Modifier.weight(1f).focusRequester(search).onPreInterceptKeyBeforeSoftKeyboard(::searchKey)
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); results.requestFocus() }),
+                        modifier = Modifier.weight(1f).focusRequester(search)
                             .onPreviewKeyEvent(::searchKey).onFocusChanged { focused = it.isFocused }.border(2.dp, if (focused) FamilyColors.accent else FamilyColors.muted, RoundedCornerShape(8.dp)).padding(12.dp),
                         decorationBox = { inner -> if (state.query.isEmpty()) Text("Search titles", color = FamilyColors.muted); inner() })
                 }

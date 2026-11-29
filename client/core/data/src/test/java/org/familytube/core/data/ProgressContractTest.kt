@@ -104,6 +104,11 @@ class ProgressContractTest {
         assertTrue(marked.shortsOnly)
         assertFalse(older.shortsOnly)
     }
+    @Test fun shortsFolderVideosStartAtZeroOthersSkipTheirIntro() {
+        assertEquals(0, shortsStartAt(Video("f", "Folder short", "shorts-disney", 180.0, "url", null, shortsOnly = true)))
+        assertEquals(10_000, shortsStartAt(Video("s", "Short song", "Songs", 180.0, "url", null)))
+        assertEquals(0, shortsStartAt(Video("t", "Tiny", "Songs", 15.0, "url", null)))
+    }
     @Test fun searchAndCategoryUseOnlyLocalTitles() {
         val videos = listOf(Video("1", "Song Alpha", "Songs", 0.0, "url", null),
             Video("2", "Story Beta", "Stories", 0.0, "url", null))

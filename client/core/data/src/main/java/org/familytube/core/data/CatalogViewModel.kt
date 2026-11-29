@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.familytube.core.model.Video
 import org.familytube.core.model.isShortVideo
+import org.familytube.core.model.shortsStartMs
 
 data class CatalogState(
     val serverUrl: String = "",
@@ -92,6 +93,13 @@ fun shortsFeed(videos: List<Video>, progress: Map<String, ProgressEntity>): List
     val catalogMs = secondsToMs(it.durationSeconds)
     it.shortsOnly || isShortVideo(if (catalogMs > 0) catalogMs else progress[it.id]?.durationMs ?: 0)
 }
+
+/**
+ * Where a short starts (and loops from). Shorts-only folder videos are made as shorts and start at 0:00;
+ * other library videos skip their first ten seconds (usually an intro) when long enough.
+ */
+fun shortsStartAt(video: Video): Long =
+    if (video.shortsOnly) 0 else shortsStartMs(secondsToMs(video.durationSeconds))
 
 /** Ordinary browsing and playback (Home, Library, search, categories, related) never show Shorts-only videos. */
 fun browsable(videos: List<Video>): List<Video> = videos.filterNot { it.shortsOnly }

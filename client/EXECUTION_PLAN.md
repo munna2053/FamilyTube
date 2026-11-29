@@ -201,6 +201,12 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 
 ## Progress record
 
+### 2026-11-29 - Shorts-only videos start at 0:00; TV keyboard fix
+
+- **Shorts start:** `shortsStartAt(video)` in `core:data` returns 0 for Shorts-only folder videos and keeps the 0:10 rule for other library shorts. The player and the preloader both use it, so preloaded sources still match. Unit test added; `:core:data:testDebugUnitTest` 13 passed.
+- **TV bug (to-do item):** On the server and search screens, the text fields used `onPreInterceptKeyBeforeSoftKeyboard`, which runs before the on-screen keyboard. D-pad Down meant for the keyboard therefore hid it and moved focus out of the field. Reproduced on `FamilyTube_TV_API36` with Gboard and real D-pad events: keyboard shown, one Down, keyboard hidden and focus on "Save and connect". Fix: the handlers now use only `onPreviewKeyEvent`, which runs after the keyboard, so the remote leaves the field only for keys the keyboard does not use. The server field's keyboard done action moves to "Save and connect", and search's Search action moves to the results; the server field also carries a `KeyboardType.Uri` hint, which Gboard on TV ignores. After the fix, two Downs moved the keyboard selection from `q` to Shift with the keyboard still open; Back closed it; Down then focused "Save and connect". Search kept its keyboard through Down and Up.
+- **Checks/results:** Phone and TV lint have no errors. TV emulator 8/8, including the new `serverAddressLeavesForSaveByKeyboardDoneOrRemoteDownButNotBeforeTheKeyboard`; phone emulator 12/12; fixture on port 8766. Emulator evidence only, not checked on a physical TV.
+
 ### 2026-11-29 - Shorts-only folders
 
 - **Changed (owner request):** Backend `list_videos` adds `shortsOnly` when any folder in the path is `shorts` or starts with `shorts-`, `shorts_` or `shorts ` (case-insensitive). The API change is additive. Client: `Video`/`VideoDto`/`VideoEntity.shortsOnly`; Room version 2 with `MIGRATION_1_2` (`ALTER TABLE videos ADD COLUMN shortsOnly INTEGER NOT NULL DEFAULT 0`) and exported `2.json`, added as androidTest assets. `browsable()` removes Shorts-only videos from Library, Home, search, categories and Continue watching. `CatalogState.rankedVideos` keeps them for Shorts, where `shortsFeed` includes them at any length. `CatalogRepository.related` excludes them from related lists and autoplay. `shortsZoom` is 1.0 for them. The Shorts device test now waits for the ranking and uses `rankedVideos`, the app's own feed source.

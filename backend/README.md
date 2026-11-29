@@ -62,7 +62,7 @@ Verified on 2026-10-03: Compose configuration and image build passed. An isolate
 
 ## Shorts-only folders
 
-A video under any folder named `shorts`, or starting with `shorts-`, `shorts_` or `shorts ` (case-insensitive, at any depth, e.g. `shorts-disney/` or `Kids/shorts_clips/`), gets `"shortsOnly": true` in `/api/videos`; all other videos get `false`. `Shortstop/` does not match. The Android apps show these videos only in Shorts: never in Home, Library, search, categories, Continue watching, related lists or automatic next video. In Shorts they play unzoomed, at any length. The field is additive: older apps ignore it and treat the videos as ordinary. Recommendations still rank them, so they take their place in the Shorts feed order.
+A video under any folder named `shorts`, or starting with `shorts-`, `shorts_` or `shorts ` (case-insensitive, at any depth, e.g. `shorts-disney/` or `Kids/shorts_clips/`), gets `"shortsOnly": true` in `/api/videos`; all other videos get `false`. `Shortstop/` does not match. The Android apps show these videos only in Shorts: never in Home, Library, search, categories, Continue watching, related lists or automatic next video. In Shorts they play unzoomed from 0:00, at any length. The field is additive: older apps ignore it and treat the videos as ordinary. Recommendations still rank them, so they take their place in the Shorts feed order.
 
 ## MeTube downloads and automatic discovery
 

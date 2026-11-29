@@ -13,6 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -122,6 +127,8 @@ internal fun ServerSetup(settings: ServerSettingsRepository, healthChecker: Serv
     val connectFocus = remember { FocusRequester() }
     val addressFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; addressFocus.requestFocus() }
+    // Runs after the on-screen keyboard: while it is open, D-pad keys move between its keys. Only a Down it
+    // does not use (keyboard closed with Back, or none shown) leaves the field for the button.
     fun addressKey(event: KeyEvent): Boolean {
         if (event.key != Key.DirectionDown) return false
         if (event.type == KeyEventType.KeyDown) { keyboard?.hide(); connectFocus.requestFocus() }
@@ -146,7 +153,10 @@ internal fun ServerSetup(settings: ServerSettingsRepository, healthChecker: Serv
         BasicTextField(value = draft, onValueChange = { draft = it; edited = true }, singleLine = true,
             textStyle = TextStyle(color = FamilyColors.text, fontSize = 22.sp),
             cursorBrush = SolidColor(FamilyColors.accent),
-            modifier = Modifier.fillMaxWidth(0.7f).focusRequester(addressFocus).onPreInterceptKeyBeforeSoftKeyboard(::addressKey)
+            // A URL hint for keyboards that offer one (Gboard on TV keeps its layout); its done key moves on to Save.
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); connectFocus.requestFocus() }),
+            modifier = Modifier.fillMaxWidth(0.7f).focusRequester(addressFocus).testTag("server-address")
                 .onPreviewKeyEvent(::addressKey).onFocusChanged { focused = it.isFocused }
                 .border(2.dp, if (focused) FamilyColors.accent else FamilyColors.muted)
                 .background(FamilyColors.surface).padding(16.dp),
@@ -167,7 +177,7 @@ internal fun ServerSetup(settings: ServerSettingsRepository, healthChecker: Serv
                     status = error.message ?: "Invalid address"
                 } finally { busy = false }
             }
-        }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.focusRequester(connectFocus)) {
+        }, enabled = !busy && draft.isNotBlank(), modifier = Modifier.focusRequester(connectFocus).testTag("save-server")) {
             Text(if (busy) "Checking..." else "Save and connect")
         }
         Spacer(Modifier.height(20.dp))

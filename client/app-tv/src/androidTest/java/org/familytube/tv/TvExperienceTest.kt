@@ -35,6 +35,25 @@ class TvExperienceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val video = Video("a", "Family story", "Stories", 100.0, "http://127.0.0.1/a", null)
     private fun key(key: Key) { compose.onRoot().performKeyInput { pressKey(key) } }
+    @Test fun serverAddressLeavesForSaveByKeyboardDoneOrRemoteDownButNotBeforeTheKeyboard() {
+        val context = compose.activity.applicationContext
+        compose.setContent {
+            TvTheme {
+                ServerSetup(org.familytube.core.data.ServerSettingsRepository(context),
+                    org.familytube.core.data.ServerHealthChecker(org.familytube.core.data.NetworkClient())) {}
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("server-address") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("server-address").performTextInput("http://10.0.2.2:8765")
+        // The keyboard's done key moves on to Save and connect.
+        compose.onNodeWithTag("server-address").performImeAction()
+        compose.onNodeWithTag("save-server").assertIsFocused()
+        // With the keyboard closed, remote Down also leaves the field.
+        compose.onNodeWithTag("server-address").requestFocus()
+        compose.onNodeWithTag("server-address").assertIsFocused()
+        key(Key.DirectionDown)
+        compose.onNodeWithTag("save-server").assertIsFocused()
+    }
     private fun back() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
