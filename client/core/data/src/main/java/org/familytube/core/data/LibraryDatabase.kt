@@ -2,6 +2,8 @@ package org.familytube.core.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,9 +22,10 @@ data class VideoEntity(
     val libraryId: String, val id: String, val title: String, val category: String,
     val durationSeconds: Double, val streamUrl: String, val thumbnailUrl: String?, val addedAtEpochMs: Long,
     val recommendationOrder: Int = Int.MAX_VALUE,
+    @ColumnInfo(defaultValue = "0") val shortsOnly: Boolean = false,
 ) {
     fun toVideo(serverUrl: String) = Video(id, title, category, durationSeconds, streamUrl,
-        thumbnailUrl, libraryId, serverUrl, addedAtEpochMs)
+        thumbnailUrl, libraryId, serverUrl, addedAtEpochMs, shortsOnly)
 }
 
 data class VideoRank(val id: String, val recommendationOrder: Int)
@@ -83,9 +86,16 @@ interface LibraryDao {
 }
 
 @Database(entities = [LibraryEntity::class, VideoEntity::class, ProgressEntity::class, OutboxEntity::class],
-    version = 1, exportSchema = true)
+    version = 2, exportSchema = true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao
+}
+
+/** Version 2 adds the Shorts-only flag; cached entries stay ordinary until the next catalog refresh. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE videos ADD COLUMN shortsOnly INTEGER NOT NULL DEFAULT 0")
+    }
 }
 
 @Module
@@ -93,7 +103,7 @@ abstract class LibraryDatabase : RoomDatabase() {
 object StorageModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): LibraryDatabase =
-        Room.databaseBuilder(context, LibraryDatabase::class.java, "familytube.db").build()
+        Room.databaseBuilder(context, LibraryDatabase::class.java, "familytube.db").addMigrations(MIGRATION_1_2).build()
     @Provides
     fun progressStore(repository: ProgressRepository): ProgressStore = repository
 }

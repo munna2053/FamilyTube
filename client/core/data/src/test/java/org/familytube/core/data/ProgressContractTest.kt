@@ -86,6 +86,24 @@ class ProgressContractTest {
         assertEquals(3, relatedVideos(home[3], home, emptySet(), count = 3).size)
         assertFalse(relatedVideos(home[0], home, emptySet()).any { it.id == "b1" })
     }
+    @Test fun shortsOnlyVideosJoinShortsAtAnyLengthAndStayOutOfBrowsing() {
+        val long = Video("long", "Long", "Songs", 600.0, "url", null)
+        val short = Video("short", "Short", "Songs", 90.0, "url", null)
+        val folderLong = Video("folder-long", "Disney short", "shorts-disney", 420.0, "url", null, shortsOnly = true)
+        val folderUnknown = Video("folder-unknown", "Clip", "shorts-disney", 0.0, "url", null, shortsOnly = true)
+        val catalog = listOf(long, short, folderLong, folderUnknown)
+        assertEquals(listOf("short", "folder-long", "folder-unknown"), shortsFeed(catalog, emptyMap()).map { it.id })
+        assertEquals(listOf("long", "short"), browsable(catalog).map { it.id })
+    }
+    @Test fun shortsOnlyFlagIsReadFromNewServersAndDefaultsToOrdinaryForOlderOnes() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val origin = okhttp3.HttpUrl.Builder().scheme("http").host("192.168.1.2").port(8000).build()
+        val base = """{"id":"a","title":"A","streamUrl":"http://192.168.1.2:8000/media/a"""
+        val marked = json.decodeFromString<VideoDto>(base + """","shortsOnly":true}""").toVideoAt(origin)!!
+        val older = json.decodeFromString<VideoDto>(base + """"}""").toVideoAt(origin)!!
+        assertTrue(marked.shortsOnly)
+        assertFalse(older.shortsOnly)
+    }
     @Test fun searchAndCategoryUseOnlyLocalTitles() {
         val videos = listOf(Video("1", "Song Alpha", "Songs", 0.0, "url", null),
             Video("2", "Story Beta", "Stories", 0.0, "url", null))

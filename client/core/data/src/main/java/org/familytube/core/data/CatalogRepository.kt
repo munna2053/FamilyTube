@@ -27,6 +27,8 @@ data class VideoDto(
     val streamUrl: String,
     val thumbnailUrl: String? = null,
     val addedAt: Long = 0,
+    /** Absent from older servers, which have no Shorts-only folders. */
+    val shortsOnly: Boolean = false,
 )
 
 @Singleton
@@ -55,7 +57,7 @@ class CatalogRepository @Inject constructor(private val db: LibraryDatabase, pri
             db.dao().deleteVideos(library.id)
             db.dao().insertVideos(videos.map { VideoEntity(library.id, it.id, it.title, it.category,
                 it.durationSeconds, it.streamUrl, it.thumbnailUrl, it.addedAtEpochMs,
-                recommendationOrder = ranks[it.id] ?: Int.MAX_VALUE) })
+                recommendationOrder = ranks[it.id] ?: Int.MAX_VALUE, shortsOnly = it.shortsOnly) })
             db.dao().refreshed(library.id, System.currentTimeMillis())
         }
     }
@@ -82,7 +84,8 @@ class CatalogRepository @Inject constructor(private val db: LibraryDatabase, pri
 
     /** Works from the stored catalog and ranking, so it needs no server access. */
     suspend fun related(video: Video, recentlyWatched: Set<String> = emptySet()): List<Video> {
-        val entries = db.dao().recommendationCandidates(video.libraryId)
+        // Shorts-only videos never appear in related lists or as the automatic next video.
+        val entries = db.dao().recommendationCandidates(video.libraryId).filterNot { it.shortsOnly }
         val ranks = entries.filter { it.recommendationOrder != Int.MAX_VALUE }.associate { it.id to it.recommendationOrder }
         return relatedVideos(video, homeOrder(entries.map { it.toVideo(video.serverUrl) }, ranks), recentlyWatched)
     }
@@ -116,6 +119,7 @@ fun VideoDto.toVideoAt(origin: HttpUrl): Video? {
         thumbnailUrl = artwork?.toString(),
         serverUrl = origin.toString().trimEnd('/'),
         addedAtEpochMs = addedAt.coerceAtLeast(0),
+        shortsOnly = shortsOnly,
     )
 }
 

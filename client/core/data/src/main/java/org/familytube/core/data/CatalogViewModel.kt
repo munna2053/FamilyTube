@@ -32,7 +32,7 @@ data class CatalogState(
     val progress: Map<String, ProgressEntity> = emptyMap(),
     /** Home order (server recommendations), with the same search/category filter as [videos]. */
     val homeVideos: List<Video> = videos,
-    /** Unfiltered Home order, used by Shorts. */
+    /** Unfiltered Home order including Shorts-only videos; used only by Shorts. */
     val rankedVideos: List<Video> = allVideos,
     /** Changes each time a new server ranking is stored; Home scrolls to the top to show it. */
     val rankingVersion: Long = 0,
@@ -85,13 +85,16 @@ fun relatedVideos(current: Video, home: List<Video>, recentlyWatched: Set<String
 internal const val RERANK_AFTER_MS = 30 * 60_000L
 
 /**
- * Shorts are library videos under five minutes, in catalog order. The catalog duration decides;
- * a duration saved by the player is used only when the catalog has none.
+ * Shorts are videos from Shorts-only folders plus library videos under five minutes, in the given order.
+ * The catalog duration decides; a duration saved by the player is used only when the catalog has none.
  */
 fun shortsFeed(videos: List<Video>, progress: Map<String, ProgressEntity>): List<Video> = videos.filter {
     val catalogMs = secondsToMs(it.durationSeconds)
-    isShortVideo(if (catalogMs > 0) catalogMs else progress[it.id]?.durationMs ?: 0)
+    it.shortsOnly || isShortVideo(if (catalogMs > 0) catalogMs else progress[it.id]?.durationMs ?: 0)
 }
+
+/** Ordinary browsing and playback (Home, Library, search, categories, related) never show Shorts-only videos. */
+fun browsable(videos: List<Video>): List<Video> = videos.filterNot { it.shortsOnly }
 
 @HiltViewModel
 class CatalogViewModel @Inject constructor(
@@ -105,7 +108,7 @@ class CatalogViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var library: LibraryEntity? = null
     private var allVideos: List<Video> = emptyList()
-    private var rankedVideos: List<Video> = emptyList()
+    private var homeRanked: List<Video> = emptyList()
     private var rankedAtMs = 0L
 
     init {
@@ -115,7 +118,7 @@ class CatalogViewModel @Inject constructor(
                 loadJob?.cancel()
                 library = null
                 allVideos = emptyList()
-                rankedVideos = emptyList()
+                homeRanked = emptyList()
                 rankedAtMs = 0
                 mutableState.value = CatalogState(serverUrl = url, settingsLoaded = true)
                 if (url.isBlank()) return@collectLatest
@@ -126,15 +129,16 @@ class CatalogViewModel @Inject constructor(
                     launch {
                         combine(repository.observe(selected), db.dao().progress(selected.id),
                             repository.observeRanks(selected)) { videos, saved, ranks -> Triple(videos, saved, ranks) }
-                            .collect { (videos, saved, ranks) ->
-                                allVideos = videos
-                                rankedVideos = homeOrder(videos, ranks)
+                            .collect { (catalog, saved, ranks) ->
+                                val ranked = homeOrder(catalog, ranks)
+                                allVideos = browsable(catalog)
+                                homeRanked = browsable(ranked)
                                 val state = mutableState.value
-                                mutableState.value = state.copy(videos = filterCatalog(videos, state.query, state.category),
-                                    allVideos = videos,
-                                    homeVideos = filterCatalog(rankedVideos, state.query, state.category),
-                                    rankedVideos = rankedVideos,
-                                    categories = videos.map { it.category }.filter { it.isNotBlank() }.distinct().sorted(),
+                                mutableState.value = state.copy(videos = filterCatalog(allVideos, state.query, state.category),
+                                    allVideos = allVideos,
+                                    homeVideos = filterCatalog(homeRanked, state.query, state.category),
+                                    rankedVideos = ranked,
+                                    categories = allVideos.map { it.category }.filter { it.isNotBlank() }.distinct().sorted(),
                                     progress = saved.associateBy { it.videoId })
                             }
                     }
@@ -148,7 +152,7 @@ class CatalogViewModel @Inject constructor(
     fun setQuery(query: String) {
         val category = mutableState.value.category
         mutableState.value = mutableState.value.copy(query = query, videos = filterCatalog(allVideos, query, category),
-            homeVideos = filterCatalog(rankedVideos, query, category))
+            homeVideos = filterCatalog(homeRanked, query, category))
     }
 
     suspend fun related(video: Video): List<Video> {
@@ -160,7 +164,7 @@ class CatalogViewModel @Inject constructor(
     fun setCategory(category: String) {
         val query = mutableState.value.query
         mutableState.value = mutableState.value.copy(category = category, videos = filterCatalog(allVideos, query, category),
-            homeVideos = filterCatalog(rankedVideos, query, category))
+            homeVideos = filterCatalog(homeRanked, query, category))
     }
 
     fun onForeground() {

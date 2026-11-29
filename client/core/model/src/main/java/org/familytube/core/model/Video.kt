@@ -11,4 +11,6 @@ data class Video(
     val libraryId: String = "",
     val serverUrl: String = "",
     val addedAtEpochMs: Long = 0,
+    /** From a server "shorts…" folder: shown only in Shorts, never in ordinary browsing or playback. */
+    val shortsOnly: Boolean = false,
 )

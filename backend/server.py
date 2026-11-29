@@ -6,7 +6,7 @@ import mimetypes
 import re
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 if __package__:
@@ -63,6 +63,15 @@ def media_snapshot(media_dir, catalog_path):
     return tuple(sorted(identities))
 
 
+# A folder named "shorts", or starting with "shorts-", "shorts_" or "shorts " (e.g. "shorts-disney"),
+# holds Shorts-only videos: clients show them in Shorts and keep them out of ordinary browsing and playback.
+SHORTS_FOLDER = re.compile(r'^shorts(?:$|[\s_-])', re.IGNORECASE)
+
+
+def in_shorts_folder(relative_path):
+    return any(SHORTS_FOLDER.match(part) for part in PurePosixPath(relative_path).parts[:-1])
+
+
 def load_catalog(path):
     if not path.exists():
         return {}
@@ -106,6 +115,7 @@ def list_videos(media_dir, catalog_path, thumbnail_dir=None):
                 "category": metadata.get("category") or (path.parent.name if path.parent != media_dir else "All videos"),
                 "duration": metadata.get("duration", 0),
                 "file": relative_path,
+                "shortsOnly": in_shorts_folder(relative_path),
                 "addedAt": int(getattr(file_stat, 'st_birthtime', file_stat.st_mtime) * 1000),
                 **artwork,
                 "accent": metadata.get("accent", palette),

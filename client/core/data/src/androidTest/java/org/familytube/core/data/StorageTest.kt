@@ -42,6 +42,50 @@ class StorageTest {
             assertEquals(listOf("same-category", "recent"), repository.related(selected).map { it.id })
         } finally { db.close() }
     }
+    @Test fun relatedVideosNeverIncludeShortsOnlyVideos() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).build()
+        try {
+            val repository = CatalogRepository(db, FamilyApiFactory(NetworkClient()))
+            val library = repository.libraryAt("http://unreachable.invalid:8000")
+            db.dao().insertVideos(listOf(
+                VideoEntity(library.id, "current", "Current", "Songs", 60.0, "url", null, 1),
+                VideoEntity(library.id, "next", "Next song", "Songs", 60.0, "url", null, 2),
+                VideoEntity(library.id, "clip", "Shorts clip", "shorts-disney", 30.0, "url", null, 3, shortsOnly = true)))
+            val current = db.dao().videos(library.id).first().first { it.id == "current" }.toVideo(library.serverUrl)
+            assertEquals(listOf("next"), repository.related(current).map { it.id })
+        } finally { db.close() }
+    }
+    @Test fun version1DatabaseMigratesKeepingCachedVideosAsOrdinary() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test.db"
+        context.deleteDatabase(name)
+        // Build a real version-1 file from the exported schema, with one cached video.
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { old ->
+            val schema = org.json.JSONObject(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+                .open("org.familytube.core.data.LibraryDatabase/1.json").bufferedReader().readText())
+                .getJSONObject("database")
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", entity.getString("tableName")))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) old.execSQL(indices.getJSONObject(j).getString("createSql")
+                    .replace("\${TABLE_NAME}", entity.getString("tableName")))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            old.execSQL("INSERT INTO videos VALUES ('lib','v1','Old','Songs',60.0,'url',NULL,5,2)")
+            old.version = 1
+        }
+        val db = Room.databaseBuilder(context, LibraryDatabase::class.java, name).addMigrations(MIGRATION_1_2).build()
+        try {
+            val migrated = runBlocking { db.dao().videos("lib").first() }
+            assertEquals(listOf("v1"), migrated.map { it.id })
+            assertFalse(migrated.single().shortsOnly)
+            assertEquals(2, migrated.single().recommendationOrder)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
     @Test fun durableCatalogAndOutboxSurviveReopenAndDoNotMixLibraries() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "storage-test-${System.nanoTime()}.db"

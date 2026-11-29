@@ -16,6 +16,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Exported Room schemas let migration tests rebuild real older database files.
+    sourceSets { getByName("androidTest") { assets.directories.add("$projectDir/schemas") } }
 }
 
 kapt { arguments { arg("room.schemaLocation", "$projectDir/schemas") } }

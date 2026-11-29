@@ -60,6 +60,10 @@ Use `curl.exe` in PowerShell and adjust the port if configured. A successful sca
 
 Verified on 2026-10-03: Compose configuration and image build passed. An isolated local project on port 18080 reached healthy status using read-only fixture media and a fresh test data volume. It generated and served two JPEGs, recorded watch progress, and retained the database/history/artwork across restart without regenerating cached images. UID 10001 and graceful SIGINT shutdown were verified; fixture containers/network/data volume were removed. The home deployment was unchanged.
 
+## Shorts-only folders
+
+A video under any folder named `shorts`, or starting with `shorts-`, `shorts_` or `shorts ` (case-insensitive, at any depth, e.g. `shorts-disney/` or `Kids/shorts_clips/`), gets `"shortsOnly": true` in `/api/videos`; all other videos get `false`. `Shortstop/` does not match. The Android apps show these videos only in Shorts: never in Home, Library, search, categories, Continue watching, related lists or automatic next video. In Shorts they play unzoomed, at any length. The field is additive: older apps ignore it and treat the videos as ordinary. Recommendations still rank them, so they take their place in the Shorts feed order.
+
 ## MeTube downloads and automatic discovery
 
 Open `http://<server-LAN-IP>:8081` and paste a video or playlist link. [MeTube's configuration reference](https://github.com/alexta69/metube#configuration) describes the upstream directory, identity and yt-dlp settings used here. Downloads, including audio-only files, go into the same host folder configured by `FAMILYTUBE_MEDIA_DIR`. Select MP4 output for videos; FamilyTube indexes `.mp4`, `.m4v`, `.mov` and `.webm`, not audio-only files or other containers. Merged downloads default to MP4. `YTDL_OPTIONS` adds `format_sort: ["res:720", "vcodec:h264", "acodec:aac"]`: MeTube's default MP4 choice then prefers H.264 up to 720p with AAC, which phone and TV chips decode in hardware and which keeps files light, instead of AV1 (often 4K). It only reorders MeTube's own format choice; MeTube's per-download codec option still works. Older AV1 downloads are handled by the converter below.

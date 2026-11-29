@@ -79,6 +79,19 @@ class MediaServerTest(unittest.TestCase):
         status, _, body = self.request('GET', '/media/' + quote(video['id'], safe=''))
         self.assertEqual((status, body), (200, b'0123456789'))
 
+    def test_shorts_folders_are_marked_shorts_only_at_any_depth(self):
+        for folder in ('shorts-disney', 'Shorts', 'Kids/shorts_clips', 'Shortstop', 'Songs', 'shorts 2024'):
+            (self.root / folder).mkdir(parents=True, exist_ok=True)
+            (self.root / folder / 'clip.mp4').write_bytes(b'0123456789')
+        marked = {v['file'].rsplit('/', 1)[0]: v['shortsOnly'] for v in list_videos(self.root, self.catalog)}
+        self.assertEqual(marked['shorts-disney'], True)
+        self.assertEqual(marked['Shorts'], True)
+        self.assertEqual(marked['Kids/shorts_clips'], True)
+        self.assertEqual(marked['shorts 2024'], True)
+        self.assertEqual(marked['Shortstop'], False)
+        self.assertEqual(marked['Songs'], False)
+        self.assertEqual(marked['Channel A'], False)
+
     def test_downloader_private_directories_and_partial_files_are_not_catalogued(self):
         before = media_snapshot(self.root, self.catalog)
         for name in ('.metube', '.metube-tmp'):

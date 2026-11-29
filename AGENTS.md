@@ -18,7 +18,7 @@ The current Android client is a design, not an implemented application. Verify r
 - Use the existing Python backend under `backend/`. Extend its API compatibly when needed.
 - Aim for familiar YouTube-style browsing and controls with FamilyTube branding, fast feedback, and smooth playback.
 - Do not implement an in-app mini-player. Leaving watch saves progress and stops playback; switching inline/fullscreen preserves playback.
-- Per the latest request (2026-11-29), the phone app has a Shorts tab for library videos under five minutes: vertical swipe, starting at 0:10 and looping from there, and 120% zoom. Shorts preloads the first seconds of neighbouring shorts in memory. TV Shorts, a media disk cache, and Shorts content restrictions or parent controls remain later work.
+- Per the latest request (2026-11-29), the phone app has a Shorts tab for library videos under five minutes: vertical swipe, starting at 0:10 and looping from there, and 120% zoom. Videos from server folders named `shorts`/`shorts-…` are Shorts-only: excluded from all ordinary browsing and playback, included in Shorts at any length, unzoomed. Shorts preloads the first seconds of neighbouring shorts in memory. TV Shorts, a media disk cache, and Shorts content restrictions or parent controls remain later work.
 - Per the latest request, advance to the next family-library video five seconds after completion, with cancellation and immediate Next controls. Keep future parent-controlled settings behind the local PIN gate.
 - Recommendations and search only use the supplied family library. Do not add public video discovery, accounts, ads, or tracking services.
 - Offline downloads, shared child profiles, PiP, casting, and adaptive streaming are outside the first release.

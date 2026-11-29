@@ -43,6 +43,9 @@ import org.familytube.core.playback.PreloadItem
 /** Video and poster are drawn at 120% of the fitted size; the page clips the overflow. */
 internal const val SHORTS_ZOOM = 1.2f
 
+/** Videos from Shorts-only folders are made for this format and are shown unzoomed. */
+internal fun shortsZoom(video: Video) = if (video.shortsOnly) 1f else SHORTS_ZOOM
+
 private val loadingPhases = setOf(PlaybackPhase.PREPARING, PlaybackPhase.BUFFERING)
 
 /**
@@ -119,7 +122,7 @@ private fun ShortPage(video: Video, settled: Boolean, player: Player?, playback:
             }
             onClick(label = if (playing) "Pause" else "Play") { toggle(); true }
         }) {
-        Box(Modifier.fillMaxSize().zoomed(SHORTS_ZOOM)) {
+        Box(Modifier.fillMaxSize().zoomed(shortsZoom(video))) {
             val showVideo = current && player != null
             if (showVideo) ShortSurface(player)
             if (!showVideo || firstFrame == null) AsyncImage(model = video.thumbnailUrl, contentDescription = null,

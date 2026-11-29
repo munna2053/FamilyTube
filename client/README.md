@@ -6,7 +6,7 @@ Read [the architecture design](ARCHITECTURE.md) for the module structure, phone 
 
 Follow [the staged execution plan](EXECUTION_PLAN.md) for implementation order, deliverables, completion checks, and progress tracking. Agents should also read the repository [agent instructions](../AGENTS.md).
 
-Scope: no in-app mini-player. The phone app has a Shorts tab (library videos under five minutes, vertical swipe, starting at 0:10 and looping, 120% zoom); TV Shorts is planned later.
+Scope: no in-app mini-player. The phone app has a Shorts tab (library videos under five minutes plus Shorts-only `shorts…` folders, vertical swipe, starting at 0:10 and looping, 120% zoom except Shorts-only videos); TV Shorts is planned later.
 
 The [backend thumbnail worker](../backend/README.md#missing-thumbnail-worker) generates missing artwork in the background after successful library scans, preserves supplied posters, and stores generated images beside the backend database so the media mount remains read-only. Existing apps load these through `thumbnailUrl` on the next catalog refresh. Deployment remains a separate action.
 

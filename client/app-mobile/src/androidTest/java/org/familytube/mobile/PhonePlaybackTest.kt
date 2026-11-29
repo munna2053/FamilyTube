@@ -223,8 +223,9 @@ class PhonePlaybackTest {
                     compose.onAllNodesWithText("Open library").fetchSemanticsNodes().isNotEmpty()
             }
             if (compose.onAllNodesWithText("Open library").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Open library").performClick()
-            compose.waitUntil(15_000) { catalog.state.value.allVideos.isNotEmpty() }
-            val shorts = shortsFeed(catalog.state.value.allVideos, catalog.state.value.progress)
+            // Shorts follows the server ranking; wait for it so the expected order is the app's order.
+            compose.waitUntil(15_000) { catalog.state.value.rankingVersion > 0 && catalog.state.value.allVideos.isNotEmpty() }
+            val shorts = shortsFeed(catalog.state.value.rankedVideos, catalog.state.value.progress)
             assumeTrue("Start the fixture with --short-sample", shorts.size >= 2)
             val ids = shorts.map { it.id }.toSet()
             assertTrue("Ordinary-length fixture videos must stay out of Shorts", "story" !in ids && "song" !in ids)
