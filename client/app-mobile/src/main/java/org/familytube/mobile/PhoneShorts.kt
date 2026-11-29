@@ -38,6 +38,7 @@ import org.familytube.core.model.Video
 import org.familytube.core.model.shortsStartMs
 import org.familytube.core.playback.PlaybackPhase
 import org.familytube.core.playback.PlaybackViewModel
+import org.familytube.core.playback.PreloadItem
 
 /** Video and poster are drawn at 120% of the fitted size; the page clips the overflow. */
 internal const val SHORTS_ZOOM = 1.2f
@@ -52,6 +53,7 @@ private val loadingPhases = setOf(PlaybackPhase.PREPARING, PlaybackPhase.BUFFERI
 internal fun PhoneShorts(shorts: List<Video>, loading: Boolean, pagerState: PagerState, playback: PlaybackViewModel,
     modifier: Modifier = Modifier) {
     var anchorId by rememberSaveable { mutableStateOf<String?>(null) }
+    val preloadFeed = remember(shorts) { shorts.map { PreloadItem(it, shortsStartAt(it)) } }
     LaunchedEffect(shorts) {
         // A catalog refresh can reorder the feed: keep the video in view rather than its old index.
         anchorId?.let { id ->
@@ -64,6 +66,8 @@ internal fun PhoneShorts(shorts: List<Video>, loading: Boolean, pagerState: Page
             val current = playback.state.value.video
             // Recreation or returning from the background keeps the selection; only a new page starts playback.
             if (current?.id != video.id || current.libraryId != video.libraryId) playback.playShort(video)
+            // Buffer the first seconds of the neighbouring shorts once this one plays.
+            playback.setPreloadFeed(preloadFeed, page)
         }
     }
     Box(modifier.fillMaxSize().background(Color.Black).testTag("shorts")) {
@@ -163,8 +167,9 @@ private fun ShortProgress(playback: PlaybackViewModel) {
 }
 
 /** Shorts loop and start at [SHORTS_START_MS] when the catalog duration allows it. */
-private fun PlaybackViewModel.playShort(video: Video) =
-    play(video, loop = true, startAtMs = shortsStartMs(secondsToMs(video.durationSeconds)))
+private fun shortsStartAt(video: Video) = shortsStartMs(secondsToMs(video.durationSeconds))
+
+private fun PlaybackViewModel.playShort(video: Video) = play(video, loop = true, startAtMs = shortsStartAt(video))
 
 /** Lays the content out at [zoom] times the available size, centred; the caller clips what overflows. */
 private fun Modifier.zoomed(zoom: Float) = layout { measurable, constraints ->

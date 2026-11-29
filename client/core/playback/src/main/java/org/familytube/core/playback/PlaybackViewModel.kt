@@ -14,6 +14,7 @@ class PlaybackViewModel @Inject constructor(private val coordinator: PlaybackCoo
     val state = coordinator.state
     val player = coordinator.player
     val nextState = coordinator.nextState
+    val preloadedMediaIds = coordinator.preloadedMediaIds
     private var positionJob: Job? = null
 
     fun play(video: Video, loop: Boolean = false, startAtMs: Long = 0) {
@@ -31,6 +32,8 @@ class PlaybackViewModel @Inject constructor(private val coordinator: PlaybackCoo
     fun setNextCandidates(video: Video, candidates: List<Video>) = coordinator.setNextCandidates(video, candidates)
     fun playNext() { coordinator.playNext(); startPositionUpdates() }
     fun cancelNext() = coordinator.cancelNext()
+    fun setPreloadFeed(feed: List<PreloadItem>, index: Int) = coordinator.setPreloadFeed(feed, index)
+    fun clearPreloads() = coordinator.clearPreloads()
 
     fun stop() {
         positionJob?.cancel()

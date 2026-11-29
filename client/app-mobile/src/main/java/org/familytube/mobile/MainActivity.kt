@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     watchId == null && tab == "Shorts"
                 LaunchedEffect(shortsVisible) {
                     // Leaving Shorts saves progress and stops, like leaving watch. Recreation keeps it playing.
+                    if (!shortsVisible) playback.clearPreloads()
                     if (!shortsVisible && watchId == null && playback.state.value.video != null) playback.stop()
                 }
                 BackHandler(enabled = watchId != null || showSettings) {

@@ -48,7 +48,7 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 | S3 | Cached catalog and durable progress | S2 shared playback contract | Complete |
 | S4 | Complete phone viewing experience | S3 | Complete |
 | S5 | Complete TV viewing experience | S3 | Verification pending |
-| S6 | Version-safe caching, preloading, performance | S4, S5 | Not started |
+| S6 | Version-safe caching, preloading, performance | S4, S5 | In progress: Shorts in-memory preloading only |
 | S7 | Parent settings and failure recovery | S6 integration | Not started |
 | S8 | Verified phone/TV release artifacts | S0-S7 exit criteria | Not started |
 | S9 | Shorts experience | S8 and later-phase scope; phone part brought forward by request | In progress: phone implemented, TV not started |
@@ -185,7 +185,7 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 
 ## S9 - Add Shorts in a later phase
 
-**Phone decisions (2026-11-29, owner request):** Shorts holds library videos under five minutes, by catalog duration, falling back to a saved duration when the catalog has none. It is a Shorts tab between Home and Library. Vertical swipes change the video; tap pauses or resumes; each short starts at 0:10 and loops from there; Back or another tab saves and stops; video is drawn at 120% zoom. Behavior details: [architecture](ARCHITECTURE.md), item 5 of the delivery sequence. Still open: TV interaction, Shorts preloading (after S6), parent controls or restrictions, and Shorts performance evidence.
+**Phone decisions (2026-11-29, owner request):** Shorts holds library videos under five minutes, by catalog duration, falling back to a saved duration when the catalog has none. It is a Shorts tab between Home and Library. Vertical swipes change the video; tap pauses or resumes; each short starts at 0:10 and loops from there; Back or another tab saves and stops; video is drawn at 120% zoom. Behavior details: [architecture](ARCHITECTURE.md), item 5 of the delivery sequence. In-memory preloading of neighbouring shorts was added on 2026-11-29. Still open: TV interaction, disk caching (S6), parent controls or restrictions, and Shorts performance evidence on the family phone.
 
 **Work, when this phase is requested**
 
@@ -200,6 +200,30 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 **Exit checks:** quick navigation has no overlapping audio, unbounded preload growth, or stale selection takeover; only parent-supplied library content appears; Back saves/stops as specified; first-release regular-video journeys still pass. Add Shorts-specific device performance evidence.
 
 ## Progress record
+
+### 2026-11-29 - H.264 downloads and in-place AV1 conversion (backend media preparation)
+
+- **Decisions (owner):** H.264 with shorter side ≤ 720 for converted files and new downloads; replace originals in place. This deviates from "preserve originals" and is recorded in `AGENTS.md`. Server CPU: Ryzen 5 3400G (4C/8T).
+- **Library facts (read-only):** 957 videos, 67.8 GB, 102 h, median 1.24 Mbps; Shorts-length 629 files, 20.1 GB. A random sample of 40: 27 AV1 and 13 H.264; 21 at 1080p, 6 at 720p, 9 at 360p and 4 at 2160p; audio 31 Opus and 9 AAC. Encode trial on 60 s samples (this PC): H.264 720p CRF 23 = 1.26–1.54× the AV1 size (0.31× from 4K); H.264 1080p 2.2–2.7×; HEVC 1080p CRF 26 1.14–1.39× at about 3× slower encoding.
+- **Changed areas:** `docker-compose.yml` MeTube `format_sort` `res:720, vcodec:h264, acodec:aac`. yt-dlp 2026.11.23 dry run on a public test video: MeTube's default selector picked AV1 2160p before and H.264 with AAC after. New `backend/media_converter.py` and opt-in `converter` service (profile `convert`, media UID/GID, read-write media, `cpus` 4). Scanner ignores `.familytube-convert`; Dockerfile copies the module; `.env.example` documents the limits.
+- **Checks/results:** Backend suite in the built image (Debian ffmpeg 5.1.9 with libdav1d, libaom, x264 and libopus) with `FAMILYTUBE_TEST_FFMPEG=ffmpeg`: 56 tests, OK, none skipped. 9 converter tests: decisions; verification; command; settled, shortest-first candidates with remembered results; changed-original guard; read-only dry run; and an end-to-end conversion of generated AV1 files (1080p → 1280×720, portrait without audio, H.264 kept byte-identical, corrupt file untouched, second pass converts 0). Host suite 56 OK (2 real-ffmpeg tests skipped). Compose config validates with and without the profile. Real sample (one 144 s AV1 1080p library video copied to a temporary folder): dry run listed it; conversion with 4 CPUs produced H.264 1280×720 `yuv420p` with Opus copied and duration 144.14 s, 32.8 → 48.7 MB in 43 s (3.3× realtime), with a keyframe at exactly 10.000 s; a second pass converted 0. Keyframes every 2 s were tried and rejected: 53.1 MB, +9%. Temporary copies were deleted.
+- **Not done:** Nothing was deployed or converted on the home server. Next for the owner: rebuild/redeploy, run the dry run, back up if wanted, then start the converter. Actual 3400G speed and the total converted size will be visible in the converter log.
+
+### 2026-11-29 - Shorts preloading (S6 started, Shorts only)
+
+- **Changed areas:** `PlaybackCoordinator` builds `DefaultPreloadManager` and ExoPlayer from one `DefaultPreloadManager.Builder`; media IDs are stable (`libraryId/videoId`) with the clip start in the item. `FeedPreloadPolicy` registers indices −1..+3 around the current short: +1, +2 and −1 load 3 s from the clip start, +3 is prepared only. Applied once the current selection is playing. The source in use is never removed. Preloads are released before the player on background or release, and cleared when Shorts closes. `PlaybackState.preloaded` and `preloadedMediaIds` expose what happened; `first_frame_ms` logs include `preloaded=`. `PhoneShorts` sends the feed after each settled page. No disk cache, so no stale-content risk; the content-version contract is still required for one.
+- **Checks/results:** `:core:playback:testDebugUnitTest` 7 passed (new `FeedPreloadPolicyTest`); `:core:data:testDebugUnitTest` 10 passed; phone and TV lint have no errors. Phone emulator: 12/12 phone instrumentation. The Shorts journey now waits for the next short's preload, asserts the swipe used it in both directions, and checks loop and Back as before. `:core:playback:connectedDebugAndroidTest` 1/1 (media-ID assertion updated). TV emulator 7/7. Fixture on port 8766.
+- **Measurements (emulator, `first_frame_ms`):** fixture clip (H.264 320×180, local server): not preloaded 1,014 ms; preloaded swipe 219 ms and swipe back 198 ms. Home-server Shorts (real library): first short 2,377 ms not preloaded; preloaded swipes 604, 415, 3,075, 1,587, 1,144 and 1,600 ms. Those videos are AV1 1920×1080 decoded in software (`c2.android.av1`). Starting at 0:10 also needs decoding from the preceding keyframe.
+- **Device finding:** The family phone (Redmi 15, SoC `SM6225`) lists hardware decoders for H.264 and HEVC only (`c2.qti.avc/hevc`); AV1 is software-only there too. MeTube's `YTDL_OPTIONS` sets no codec preference, so yt-dlp picks AV1 when YouTube offers it.
+- **Limits/next:** Phone first-frame times not measured (the phone still has the earlier debug build, which needs a one-time uninstall). For instant Shorts and normal playback on the family phone, prefer H.264 downloads (for example a yt-dlp `format_sort` such as `["res:1080", "vcodec:h264"]` in MeTube) and re-download or transcode existing AV1 files. This is a media-preparation change on the home server, not made here. Remaining S6 work: disk cache with content versions, watch/TV preloading, and benchmarks.
+
+### 2026-11-29 - Fresh emulator install on the redeployed backend; new uploads no longer always lead
+
+- **Install:** The owner asked for a fresh install, so `org.familytube.mobile` was uninstalled from `FamilyTube_Phone_API37` and the current debug build (documented debug key) installed and connected to the home server. The emulator had been up 4 h 24 min and showed a repeated "Process system isn't responding" dialog with black screenshots; it was rebooted, and the install was kept.
+- **Redeployed backend (compact ranking):** Three Home refreshes each stored a new 957-video ranking 1.4–1.6 s after the tap, down from 12.1 s with 50-item pages. Consecutive rankings had different top videos. The top 20 spanned 12 folders, at most 2 each.
+- **Found:** On a device without history, the two newest folders still took #1 and #2 in 200 of 200 simulated rankings of the real catalog, even with the boost at 3. Every large folder has a video near the 25-point random maximum, so any steady bonus decides the first picks.
+- **Changed:** Backend score adds `folderRandom` (25, one draw per folder per snapshot); `recentlyAdded` 8 → 5. On the real catalog (fresh device, 200 rankings) the 9-day-old folders now lead 30% of the time and hold both top spots 8%; 11 of 12 folders led at least once. A new backend test (six equal folders, one new) gives the new folder 17 of 60 leads and fails under the previous scoring (60 of 60). Backend suite 47 tests OK (1 skipped).
+- **Next:** Redeploy the backend again for this scoring change. No client change was needed.
 
 ### 2026-11-29 - Refresh reshuffles quickly; related videos per video
 

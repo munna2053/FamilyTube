@@ -31,7 +31,7 @@ class SelectionTest {
             withTimeout(5_000) { coordinator.player.filterNotNull().first() }
             withContext(Dispatchers.Main) {
                 assertEquals("b", coordinator.state.value.video!!.id)
-                assertTrue(coordinator.player.value!!.currentMediaItem!!.mediaId.startsWith("b#"))
+                assertEquals("library/b", coordinator.player.value!!.currentMediaItem!!.mediaId)
                 coordinator.releaseForBackground()
                 assertNull(coordinator.player.value)
                 assertEquals(PlaybackPhase.PAUSED, coordinator.state.value.phase)

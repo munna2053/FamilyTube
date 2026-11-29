@@ -9,7 +9,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
+import androidx.media3.exoplayer.source.preload.PreloadException
+import androidx.media3.exoplayer.source.preload.PreloadManagerListener
+import androidx.media3.exoplayer.source.preload.TargetPreloadStatusControl
 import androidx.media3.session.MediaSession
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -30,9 +35,34 @@ data class PlaybackState(
     val durationMs: Long = 0,
     val firstFrameMs: Long? = null,
     val error: String? = null,
+    /** The selection started from a source the preload manager had already prepared. */
+    val preloaded: Boolean = false,
 )
 
-/** Main-thread owner of the only player and MediaSession in an app session. */
+/** One entry of a swipe feed (Shorts); [startAtMs] must match what [PlaybackCoordinator.play] is given. */
+data class PreloadItem(val video: Video, val startAtMs: Long = 0)
+
+/** The same video and start always map to an equal MediaItem, so a preloaded source can be found again. */
+internal fun mediaItemFor(video: Video, clipStartMs: Long): MediaItem {
+    val item = MediaItem.Builder().setMediaId("${video.libraryId}/${video.id}").setUri(video.streamUrl)
+    if (clipStartMs > 0) item.setClippingConfiguration(
+        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clipStartMs).build())
+    return item.build()
+}
+
+/**
+ * Feed preloading around the current index: neighbours are registered with the preload manager, and the
+ * next two and the previous one have their first seconds buffered so a swipe starts without network wait.
+ */
+internal object FeedPreloadPolicy {
+    const val BUFFER_MS = 3_000L
+    fun window(current: Int, size: Int): List<Int> = (current - 1..current + 3).filter { it in 0 until size }
+    /** Milliseconds to buffer for the item at [offset] from the current one; 0 prepares only; null nothing. */
+    fun bufferMs(offset: Int): Long? = when (offset) { -1, 1, 2 -> BUFFER_MS; 3 -> 0; else -> null }
+}
+
+/** Main-thread owner of the only player, preload manager and MediaSession in an app session. */
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 class PlaybackCoordinator @Inject constructor(@ApplicationContext private val context: Context,
     private val persistence: PlaybackPersistence) {
     private val mutableState = MutableStateFlow(PlaybackState())
@@ -57,13 +87,41 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
      * [state], [seekTo] and saved progress stay in whole-file time.
      */
     private var clipStartMs = 0L
+    /** Built with the player from one builder, so preloaded sources are compatible; released before it. */
+    private var preloadManager: DefaultPreloadManager? = null
+    private var preloadFeed: List<PreloadItem> = emptyList()
+    @Volatile private var preloadIndex = -1
+    private val registered = mutableMapOf<MediaItem, Int>()
+    private var preloadDirty = false
+    private var currentItem: MediaItem? = null
+    private val mutablePreloadedIds = MutableStateFlow<Set<String>>(emptySet())
+    /** Media IDs whose preload completed and are still registered. */
+    val preloadedMediaIds: StateFlow<Set<String>> = mutablePreloadedIds.asStateFlow()
 
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
-        val created = ExoPlayer.Builder(context)
+        val builder = DefaultPreloadManager.Builder(context,
+            TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> { index ->
+                when (val ms = FeedPreloadPolicy.bufferMs(index - preloadIndex)) {
+                    null -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
+                    0L ->DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
+                    else -> DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(ms)
+                }
+            })
+        val created = builder.buildExoPlayer(ExoPlayer.Builder(context)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+            .setHandleAudioBecomingNoisy(true))
+        preloadManager = builder.build().also { manager ->
+            manager.addListener(object : PreloadManagerListener {
+                override fun onCompleted(mediaItem: MediaItem) {
+                    if (preloadManager === manager && mediaItem in registered) mutablePreloadedIds.value += mediaItem.mediaId
+                }
+                override fun onError(error: PreloadException) {
+                    Log.w("FamilyTubePlayback", "Preload failed; the item will load on selection", error)
+                }
+            })
+        }
+        preloadDirty = true
         created.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (!switching) { updatePhase(); persistProgress() }
@@ -94,7 +152,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
                 if (current.video != null && current.firstFrameMs == null && selection > 0) {
                     val elapsed = SystemClock.elapsedRealtime() - startedAtMs
                     mutableState.value = current.copy(firstFrameMs = elapsed)
-                    Log.i("FamilyTubePlayback", "first_frame_ms=$elapsed video_id=${current.video.id}")
+                    Log.i("FamilyTubePlayback", "first_frame_ms=$elapsed video_id=${current.video.id} preloaded=${current.preloaded}")
                 }
             }
             override fun onTracksChanged(tracks: Tracks) {
@@ -133,10 +191,12 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         val player = ensurePlayer()
         switching = true
         try {
-            val item = MediaItem.Builder().setMediaId("${video.id}#$selection").setUri(video.streamUrl)
-            if (clipStartMs > 0) item.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clipStartMs).build())
-            player.setMediaItem(item.build(), (positionMs - clipStartMs).coerceAtLeast(0))
+            val item = mediaItemFor(video, clipStartMs)
+            val start = (positionMs - clipStartMs).coerceAtLeast(0)
+            val preloaded = preloadManager?.getMediaSource(item)
+            if (preloaded != null) player.setMediaSource(preloaded, start) else player.setMediaItem(item, start)
+            currentItem = item
+            mutableState.value = mutableState.value.copy(preloaded = preloaded != null)
             player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             player.prepare()
             player.play()
@@ -209,6 +269,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         watchSession = null
         looping = false
         clipStartMs = 0
+        currentItem = null
         switching = true
         try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } finally { switching = false }
         mutableState.value = PlaybackState()
@@ -223,6 +284,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         selectionJob = null
         selection++
         val previous = mutableState.value
+        releasePreloads()
         session?.release()
         session = null
         exoPlayer?.release()
@@ -236,6 +298,7 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         samplePosition()
         persistProgress()
         scope.cancel()
+        releasePreloads()
         session?.release()
         session = null
         exoPlayer?.release()
@@ -257,6 +320,54 @@ class PlaybackCoordinator @Inject constructor(@ApplicationContext private val co
         mutableState.value = mutableState.value.copy(phase = phase)
         nextVideo.updatePlayback(mutableState.value.video, phase == PlaybackPhase.ENDED)
         samplePosition()
+        // Playback first: speculative loading starts once the current selection is actually playing.
+        if (phase == PlaybackPhase.PLAYING && preloadDirty) applyPreloads()
+    }
+
+    /** Keeps [feed] neighbours of [index] preloaded; the caller plays feed items with the same start. */
+    fun setPreloadFeed(feed: List<PreloadItem>, index: Int) {
+        preloadFeed = feed
+        preloadIndex = index
+        preloadDirty = true
+        if (mutableState.value.phase == PlaybackPhase.PLAYING) applyPreloads()
+    }
+
+    fun clearPreloads() {
+        preloadFeed = emptyList()
+        preloadIndex = -1
+        preloadDirty = false
+        preloadManager?.reset()
+        registered.clear()
+        mutablePreloadedIds.value = emptySet()
+    }
+
+    private fun applyPreloads() {
+        val manager = preloadManager ?: return
+        preloadDirty = false
+        val wanted = FeedPreloadPolicy.window(preloadIndex, preloadFeed.size)
+            .associateBy { mediaItemFor(preloadFeed[it].video, preloadFeed[it].startAtMs) }
+        // Never release the source the player is using; a reordered current item keeps its old rank.
+        for ((item, index) in registered.toList()) {
+            if (wanted[item] != index && item != currentItem) {
+                manager.remove(item)
+                registered.remove(item)
+            }
+        }
+        for ((item, index) in wanted) if (item !in registered) {
+            manager.add(item, index)
+            registered[item] = index
+        }
+        mutablePreloadedIds.value = mutablePreloadedIds.value.filterTo(HashSet()) { id -> registered.keys.any { it.mediaId == id } }
+        manager.setCurrentPlayingIndex(preloadIndex)
+        manager.invalidate()
+    }
+
+    private fun releasePreloads() {
+        preloadManager?.release()
+        preloadManager = null
+        registered.clear()
+        mutablePreloadedIds.value = emptySet()
+        preloadDirty = preloadFeed.isNotEmpty()
     }
 
     fun setNextCandidates(video: Video, candidates: List<Video>) = nextVideo.setCandidates(video, candidates)

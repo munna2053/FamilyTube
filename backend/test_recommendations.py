@@ -108,6 +108,12 @@ class RecommendationTest(unittest.TestCase):
         for seed in ('a', 'b', 'c', 'd'):
             top = rank_videos(videos, {}, NOW, seed)[:10]
             self.assertLessEqual(sum(v['category'] == 'New' for v in top), 3, seed)
+        # The newest folder may lead more often than an older one, but not every time.
+        folders = [dict(id=f'{c}{i}', category=c, addedAt=NOW if c == 'N' else NOW - 60 * DAY)
+                   for c in 'NABCDE' for i in range(30)]
+        leads = sum(rank_videos(folders, {}, NOW, f'seed{s}')[0]['category'] == 'N' for s in range(60))
+        self.assertGreater(leads, 60 // 6)
+        self.assertLess(leads, 45)
 
 
 if __name__ == '__main__':

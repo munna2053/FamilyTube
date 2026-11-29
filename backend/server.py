@@ -28,7 +28,8 @@ PALETTES = [
 ]
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm"}
 MAX_COMPACT_RECOMMENDATIONS = 5000
-DOWNLOAD_PRIVATE_DIRS = {'.metube', '.metube-tmp'}
+# The converter's work folder (media_converter.WORK_DIR_NAME) holds temporary copies, never catalog videos.
+DOWNLOAD_PRIVATE_DIRS = {'.metube', '.metube-tmp', '.familytube-convert'}
 
 
 def library_files(media_dir):

@@ -9,9 +9,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 DAY = 86400000
-# New uploads get a small, fading nudge (+8 on the day added, about half after ten days), not a lead:
-# a folder added in one batch must not crowd out the rest of the library.
-WEIGHTS = dict(mostWatched=25, recentViews=20, recentlyAdded=8, random=25, discovery=10)
+# New uploads get a small, fading nudge (+5 on the day added, about half after ten days), not a lead.
+# folderRandom gives each folder its own luck per snapshot: every large folder has a video near the top of
+# the per-video random range, so without it any steady bonus would decide the first picks every time.
+WEIGHTS = dict(mostWatched=25, recentViews=20, recentlyAdded=5, random=25, folderRandom=25, discovery=10)
+
+
+def _unit(seed, key):
+    return int(hashlib.sha256(f"{seed}:{key}".encode()).hexdigest()[:13], 16) / 16**13
 
 
 def rank_videos(videos, history, now, seed):
@@ -27,7 +32,8 @@ def rank_videos(videos, history, now, seed):
             'mostWatched': math.log1p(views) / math.log1p(max_views),
             'recentViews': recent.get(video['id'], 0) / max_recent,
             'recentlyAdded': math.exp(-max(0, now - video['addedAt']) / (14 * DAY)),
-            'random': int(hashlib.sha256(f"{seed}:{video['id']}".encode()).hexdigest()[:13], 16) / 16**13,
+            'random': _unit(seed, video['id']),
+            'folderRandom': _unit(seed, f"folder:{video['category']}"),
             'discovery': 1 / (1 + views),
         }
         score = sum(WEIGHTS[key] * value for key, value in signals.items())

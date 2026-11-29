@@ -41,6 +41,18 @@ docker compose restart backend
 
 Ports 8000 (API), 8081 (MeTube web UI) and TCP 445 (SMB) are for the home network; all honor `FAMILYTUBE_BIND_IP`. Open `http://192.168.10.151:8081` for parent-managed downloads after deployment. From another PC, connect to `\\192.168.10.151\media` with username `familytube` and the password chosen in `.env`. The share permits browsing/copying out, not modification; discovery services are disabled, so use the address directly. MeTube's web UI has no login in this configuration. The backend device ID provides personalization, not authentication. The new stack has not been deployed to the recorded home server.
 
+## Convert AV1 videos to H.264
+
+The phone's chip (Snapdragon `SM6225`) has hardware decoders for H.264 and HEVC only. The library's AV1 downloads are decoded in software, which slows starts and drains the battery. After `docker compose up -d --build` (which also applies MeTube's new H.264/720p download preference), preview and start the converter. It replaces originals in place; back up the media folder first if you may want the AV1 files back.
+
+```bash
+docker compose run --rm converter python -u backend/media_converter.py --media /media --dry-run
+docker compose --profile convert up -d converter
+docker compose logs -f converter
+```
+
+On a 4-core/8-thread Ryzen 5 3400G the default limit is 4 CPUs. Raise `FAMILYTUBE_CONVERTER_CPUS`/`THREADS` in `.env` to finish sooner, or lower them if the server feels slow while it runs. See the [converter section](README.md#media-converter-h264-max-720p).
+
 ## Database backup
 
 Use SQLite's backup API so the backup is consistent while the backend is running:

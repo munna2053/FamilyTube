@@ -18,7 +18,7 @@ The current Android client is a design, not an implemented application. Verify r
 - Use the existing Python backend under `backend/`. Extend its API compatibly when needed.
 - Aim for familiar YouTube-style browsing and controls with FamilyTube branding, fast feedback, and smooth playback.
 - Do not implement an in-app mini-player. Leaving watch saves progress and stops playback; switching inline/fullscreen preserves playback.
-- Per the latest request (2026-11-29), the phone app has a Shorts tab for library videos under five minutes: vertical swipe, starting at 0:10 and looping from there, and 120% zoom. TV Shorts, Shorts preloading, and Shorts content restrictions or parent controls remain later work.
+- Per the latest request (2026-11-29), the phone app has a Shorts tab for library videos under five minutes: vertical swipe, starting at 0:10 and looping from there, and 120% zoom. Shorts preloads the first seconds of neighbouring shorts in memory. TV Shorts, a media disk cache, and Shorts content restrictions or parent controls remain later work.
 - Per the latest request, advance to the next family-library video five seconds after completion, with cancellation and immediate Next controls. Keep future parent-controlled settings behind the local PIN gate.
 - Recommendations and search only use the supplied family library. Do not add public video discovery, accounts, ads, or tracking services.
 - Offline downloads, shared child profiles, PiP, casting, and adaptive streaming are outside the first release.
@@ -53,7 +53,7 @@ The current Android client is a design, not an implemented application. Verify r
 
 - Preserve existing endpoints and device-ID semantics unless an explicitly documented migration changes them.
 - Keep video delivery seekable through byte-range requests. Prepare incompatible media before viewing, never in the Play request path.
-- Preserve original videos, metadata, watch databases, and user settings. Use temporary fixtures/output directories for tests and media experiments.
+- Preserve original videos, metadata, watch databases, and user settings. Exception (owner decision 2026-11-29): the opt-in converter service replaces non-H.264 library videos in place with verified H.264 (max 720p) under the same name; never delete or rename library files otherwise. Use temporary fixtures/output directories for tests and media experiments.
 - Do not treat `X-Device-ID` or the client PIN as backend authentication.
 - Keep generated APKs, build output, media files, local SDK paths, keystores, and credentials out of source control. Store signing secrets outside tracked files.
 - Do not deploy, publish, or change the live home server unless that action is within the user's authorized task.

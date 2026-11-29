@@ -62,7 +62,7 @@ Verified on 2026-10-03: Compose configuration and image build passed. An isolate
 
 ## MeTube downloads and automatic discovery
 
-Open `http://<server-LAN-IP>:8081` and paste a video or playlist link. [MeTube's configuration reference](https://github.com/alexta69/metube#configuration) describes the upstream directory, identity and yt-dlp settings used here. Downloads, including audio-only files, go into the same host folder configured by `FAMILYTUBE_MEDIA_DIR`. Select MP4 output for videos; FamilyTube indexes `.mp4`, `.m4v`, `.mov` and `.webm`, not audio-only files or other containers. Merged downloads default to MP4. Codec compatibility still depends on the playback device.
+Open `http://<server-LAN-IP>:8081` and paste a video or playlist link. [MeTube's configuration reference](https://github.com/alexta69/metube#configuration) describes the upstream directory, identity and yt-dlp settings used here. Downloads, including audio-only files, go into the same host folder configured by `FAMILYTUBE_MEDIA_DIR`. Select MP4 output for videos; FamilyTube indexes `.mp4`, `.m4v`, `.mov` and `.webm`, not audio-only files or other containers. Merged downloads default to MP4. `YTDL_OPTIONS` adds `format_sort: ["res:720", "vcodec:h264", "acodec:aac"]`: MeTube's default MP4 choice then prefers H.264 up to 720p with AAC, which phone and TV chips decode in hardware and which keeps files light, instead of AV1 (often 4K). It only reorders MeTube's own format choice; MeTube's per-download codec option still works. Older AV1 downloads are handled by the converter below.
 
 Files include the source video ID in their name to distinguish videos with the same title. Playlists/channels get subfolders. `.info.json` sidecars supply original titles, descriptions and durations; supplied thumbnails take priority over generated images. Existing IDs and `catalog.json` overrides remain unchanged. The configured names reduce collisions but do not migrate older manually named downloads.
 
@@ -73,6 +73,26 @@ Compose enables a background watcher with a five-second interval. It compares pa
 The watcher leaves the persisted periodic schedule intact and still works when that schedule is off. `FAMILYTUBE_MEDIA_WATCH_SECONDS=0` disables it; local runs opt in with `--media-watch-seconds 5`. Inaccessible folders retain the previous catalog and log a retry. Polling reads file metadata, not video bytes; NAS cost for large libraries still needs measurement. For manual transfers, stage under `.metube-tmp/` and rename finished files into the library: a file-size pause is not proof that a direct copy has finished.
 
 Downloads require internet; serving the saved library and Samba access work entirely on the home network. MeTube has no login configured here, so publish its web port only on the trusted LAN. To update the external images, run `docker compose pull metube samba` before `docker compose up -d --build`; image overrides in `.env` can pin tested digests.
+
+## Media converter (H.264, max 720p)
+
+`backend/media_converter.py` runs as the opt-in `converter` Compose service (profile `convert`). It replaces library videos that are not H.264, such as AV1, VP9 and HEVC, or that use 10-bit or other unusual pixel formats, with H.264 8-bit: shorter side at most 720 pixels (never upscaled), CRF 23, preset `medium`, MP4 index at the start, and a keyframe exactly at 0:10, where Shorts start. AAC, Opus and MP3 audio is copied; other audio becomes AAC 128 kb/s. This replaces originals in place, by the owner's decision of 2026-11-29. Only `.mp4`, `.m4v` and `.mov` are handled, because same-name replacement keeps catalog IDs, watch history and added dates; `.webm` files are left as they are.
+
+Safety: one file at a time, lowest CPU priority (`nice 19`, Compose `cpus` limit, x264 threads). Files changed in the last 10 minutes are skipped. A file is converted only if the disk has 1.5× its size plus 2 GB free. The new copy is written to `.familytube-convert/` on the same filesystem and must pass these checks before an atomic `os.replace`: H.264, `yuv420p`, short side ≤ 720, same audio presence, duration within 1 s or 0.5%, and its last seconds decodable. The original's permissions and timestamps are kept. The replacement is abandoned if the original changed meanwhile. Results are remembered in `.familytube-convert/state.json`: checked files are not probed again, and failed or unreadable files are not retried, until their size or times change. The backend scanner ignores that folder. Shortest videos go first, so Shorts benefit soonest.
+
+Measured (2026-11-29, on an i5-14600K limited to 4 CPUs, not the server): a real 144 s AV1 1080p download went from 32.8 MB to 48.7 MB of H.264 720p (1.48×) in 43 s (3.3× realtime). 60 s samples of 1080p AV1 came out 1.3–1.5× larger; a 4K AV1 sample came out 0.31× its size. A Ryzen 5 3400G will be slower; each converted file logs its actual speed.
+
+```bash
+# Preview: lists files, reasons, hours and current size; changes nothing.
+docker compose run --rm converter python -u backend/media_converter.py --media /media --dry-run
+# Start (continues in the background, rescans every 30 minutes for new files):
+docker compose --profile convert up -d converter
+docker compose logs -f converter
+# Stop at any time; an interrupted file is discarded and its original kept:
+docker compose stop converter
+```
+
+Options: `--crf`, `--preset`, `--max-short-side`, `--threads`, `--settle-minutes`, `--interval-minutes`, `--reserve-mb`, `--keyframe-at`, `--once`. `FAMILYTUBE_CONVERTER_CPUS` and `FAMILYTUBE_CONVERTER_THREADS` set the Compose limits (default 4 each). The service runs as `FAMILYTUBE_MEDIA_UID:GID`, MeTube's owner, so it can replace files; the API server keeps its read-only mount. A client already streaming a file at the moment it is replaced can fail on its next seek or reconnect; Retry plays the new file.
 
 ## Samba media share
 
@@ -120,7 +140,7 @@ An unsupported/corrupt video, unwritable output folder, timeout, or missing FFmp
 | `limit`, `offset`, `session`, `exclude` | Full video items, 20 per page by default, at most 50 |
 | `ids=1` | Compact items (`id`, `recommendationScore`) only. Default and maximum `limit` 5000, so one request normally returns the whole ranking (about 50 KB for 1,000 videos, versus about 2.3 MB of full items) |
 
-The score adds most-watched (25), recent views (20, 7-day decay), random (25, per snapshot), discovery (10, unwatched first) and recently added (8 on the day added, 14-day decay). It is reduced for a video watched in the last two hours, and divided down for each earlier pick from the same folder, so no single folder, including a newly added one, fills the top. Servers before `ids=1` reject the larger limit with 400; the Android client then reads 50-item pages.
+The score adds most-watched (25), recent views (20, 7-day decay), random per video (25) and per folder (25, both per snapshot), discovery (10, unwatched first) and recently added (5 on the day added, 14-day decay). The per-folder term matters because every large folder has a video near the top of the per-video random range; without it, any steady bonus would decide the first picks every time. It is reduced for a video watched in the last two hours, and divided down for each earlier pick from the same folder, so no single folder, including a newly added one, fills the top. Servers before `ids=1` reject the larger limit with 400; the Android client then reads 50-item pages.
 
 POST uses the same valid `X-Device-ID` requirement as existing mutations; this is not authentication. No internal artwork paths/flags are added to public catalog entries; only the existing `thumbnailUrl` becomes populated.
 

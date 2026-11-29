@@ -240,7 +240,10 @@ class PhonePlaybackTest {
                 assertTrue(playback.state.value.durationMs > 140_000)
             }
             compose.onNodeWithTag("short:$first").assertIsDisplayed()
-            // Swipe up: the next short replaces the selection on the same player.
+            compose.runOnIdle { assertFalse("The first short has nothing to preload from", playback.state.value.preloaded) }
+            // While the first short plays, the next one's opening seconds are preloaded.
+            compose.waitUntil(20_000) { "${shorts[1].libraryId}/${shorts[1].id}" in playback.preloadedMediaIds.value }
+            // Swipe up: the next short replaces the selection on the same player, from the preloaded source.
             compose.onNodeWithTag("shorts").performTouchInput { swipeUp() }
             compose.waitUntil(20_000) {
                 playback.state.value.video?.id.let { it != first && it in ids } && playback.state.value.phase == PlaybackPhase.PLAYING
@@ -252,6 +255,7 @@ class PhonePlaybackTest {
                 assertEquals(1, player.mediaItemCount)
                 assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
                 assertTrue(playback.state.value.positionMs in 10_000L..14_000L)
+                assertTrue("Swiping to a preloaded short must use the preloaded source", playback.state.value.preloaded)
             }
             // Tap pauses, tap again resumes.
             compose.onNodeWithTag("short:$second").performClick()
@@ -267,9 +271,11 @@ class PhonePlaybackTest {
                 assertNotEquals(PlaybackPhase.ENDED, playback.state.value.phase)
                 assertNull(playback.nextState.value.secondsRemaining)
             }
-            // Swipe down returns to the first short.
+            // Swipe down returns to the first short, which is kept preloaded one step behind.
+            compose.waitUntil(20_000) { "${shorts[0].libraryId}/${shorts[0].id}" in playback.preloadedMediaIds.value }
             compose.onNodeWithTag("shorts").performTouchInput { swipeDown() }
             compose.waitUntil(20_000) { playback.state.value.video?.id == first && playback.state.value.phase == PlaybackPhase.PLAYING }
+            compose.runOnIdle { assertTrue(playback.state.value.preloaded) }
             // Back leaves Shorts for Home and stops playback.
             compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(5_000) { playback.state.value.video == null }
