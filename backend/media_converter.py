@@ -3,7 +3,8 @@
 Owner decision (2026-11-29): AV1 and other non-H.264 video is converted to H.264 with the shorter side
 capped at 720 pixels, and the original file is replaced in place. A file is replaced only after the new copy
 is verified, under the same name, so catalog IDs, watch history and added dates are unchanged. This runs as
-its own service with write access to the library, one file at a time, at the lowest CPU priority.
+its own always-on service with write access to the library, one file at a time, at the lowest CPU priority:
+it keeps looking for non-H.264 videos, queues them shortest first, and picks up new downloads as they settle.
 """
 import argparse
 import json
@@ -183,15 +184,25 @@ class MediaConverter:
         return sorted(found, key=lambda item: (item[1]['duration'], str(item[0])))
 
     def run_pass(self):
+        """Converts until nothing is waiting. The library is rescanned before each file, so videos that
+        arrive during a long backlog join the queue; checked files are not probed again, so this is cheap."""
         self.work_dir.mkdir(exist_ok=True)
         self.load_state()
         self.clean_temporary_files()
-        converted = 0
-        for path, info, reason in self.candidates():
-            if self.stop_event.is_set():
+        converted, deferred = 0, set()
+        while not self.stop_event.is_set():
+            waiting = [item for item in self.candidates() if item[0] not in deferred]
+            if not waiting:
                 break
-            if self.convert(path, info, reason):
+            path, info, reason = waiting[0]
+            log.info('Converting %s (%s, %.1f min); %d waiting, %.1f h in total',
+                     path.relative_to(self.media_dir).as_posix(), reason, info['duration'] / 60,
+                     len(waiting), sum(item[1]['duration'] for item in waiting) / 3600)
+            result = self.convert(path, info, reason)
+            if result == 'converted':
                 converted += 1
+            elif result == 'deferred':
+                deferred.add(path)  # Not enough space now; retried on the next pass.
         return converted
 
     def convert(self, path, info, reason):
@@ -199,8 +210,8 @@ class MediaConverter:
         before = path.stat()
         needed = int(before.st_size * 1.5) + self.options.reserve_mb * 1024 * 1024
         if shutil.disk_usage(self.work_dir).free < needed:
-            log.warning('Skipping %s: needs %d MB free for the temporary copy', relative, needed // 2**20)
-            return False
+            log.warning('Deferring %s: needs %d MB free for the temporary copy', relative, needed // 2**20)
+            return 'deferred'
         descriptor, name = tempfile.mkstemp(prefix='convert-', suffix='.mp4', dir=self.work_dir)
         os.close(descriptor)
         temporary = Path(name)
@@ -225,14 +236,15 @@ class MediaConverter:
                      relative, reason, info['width'], info['height'], result['width'], result['height'],
                      before.st_size / 1e6, after.st_size / 1e6, elapsed,
                      info['duration'] / elapsed if elapsed else 0)
-            return True
+            return 'converted'
         except Exception as error:
             if self.stop_event.is_set():
-                return False
+                return 'stopped'
+            # Recorded, so the queue moves on; retried only after the file changes.
             self._record_failure(relative, before, str(error) or type(error).__name__)
             self.save_state()
             log.warning('Not converted %s: %s', relative, str(error)[:500])
-            return False
+            return 'failed'
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -300,7 +312,7 @@ def main(argv=None):
     parser.add_argument('--media', type=Path, required=True)
     parser.add_argument('--dry-run', action='store_true', help='List what would be converted; change nothing')
     parser.add_argument('--once', action='store_true', help='Run one pass and exit')
-    parser.add_argument('--interval-minutes', type=float, default=30)
+    parser.add_argument('--interval-minutes', type=float, default=5, help='Idle wait before looking for new files')
     parser.add_argument('--settle-minutes', type=float, default=10)
     parser.add_argument('--max-short-side', type=int, default=720)
     parser.add_argument('--crf', type=int, default=23)
@@ -321,7 +333,9 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, converter.stop)
     while not converter.stop_event.is_set():
         converted = converter.run_pass()
-        log.info('Pass finished: %d converted', converted)
+        if converted:
+            log.info('Queue empty: %d converted; checking for new videos every %g minutes', converted,
+                     options.interval_minutes)
         if options.once:
             break
         converter.stop_event.wait(options.interval_minutes * 60)

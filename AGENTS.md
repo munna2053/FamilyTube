@@ -53,7 +53,7 @@ The current Android client is a design, not an implemented application. Verify r
 
 - Preserve existing endpoints and device-ID semantics unless an explicitly documented migration changes them.
 - Keep video delivery seekable through byte-range requests. Prepare incompatible media before viewing, never in the Play request path.
-- Preserve original videos, metadata, watch databases, and user settings. Exception (owner decision 2026-11-29): the opt-in converter service replaces non-H.264 library videos in place with verified H.264 (max 720p) under the same name; never delete or rename library files otherwise. Use temporary fixtures/output directories for tests and media experiments.
+- Preserve original videos, metadata, watch databases, and user settings. Exception (owner decision 2026-11-29): the always-on converter service replaces non-H.264 library videos in place with verified H.264 (max 720p) under the same name; never delete or rename library files otherwise. Use temporary fixtures/output directories for tests and media experiments.
 - Do not treat `X-Device-ID` or the client PIN as backend authentication.
 - Keep generated APKs, build output, media files, local SDK paths, keystores, and credentials out of source control. Store signing secrets outside tracked files.
 - Do not deploy, publish, or change the live home server unless that action is within the user's authorized task.

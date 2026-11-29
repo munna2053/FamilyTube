@@ -201,6 +201,12 @@ Use `Not started`, `In progress`, `Verification pending`, `Blocked`, `Complete`,
 
 ## Progress record
 
+### 2026-11-29 - Converter always on, with a rescanning queue
+
+- **Changed (owner request):** The `converter` service no longer needs a Compose profile; it starts with `docker compose up -d`. `run_pass` rescans the library before each file, picks the shortest waiting video, and records failures so it moves on. Files deferred for lack of disk space are retried on the next check rather than looped on. The idle check interval is 5 min, down from 30; files still settle for 10 min.
+- **Checks/results:** Backend suite in the built image with real ffmpeg: 57 tests, OK, none skipped (new queue test: a download arriving mid-backlog is converted next by duration, and a deferred file is not looped on). Host: 57 OK (2 real-ffmpeg tests skipped). Compose services without a profile: backend, converter, metube. A continuously running converter container on a temporary folder, idle, picked up an AV1 1080p file renamed in from `.metube-tmp` as MeTube does, converted it to H.264 1280×720, logged the empty queue and kept waiting; `docker stop` exited with code 0. The temporary folder and test image were removed.
+- **Not done:** Not deployed. The next `docker compose up -d --build` on the home server starts converting immediately; run the dry run or a backup first if wanted.
+
 ### 2026-11-29 - H.264 downloads and in-place AV1 conversion (backend media preparation)
 
 - **Decisions (owner):** H.264 with shorter side ≤ 720 for converted files and new downloads; replace originals in place. This deviates from "preserve originals" and is recorded in `AGENTS.md`. Server CPU: Ryzen 5 3400G (4C/8T).

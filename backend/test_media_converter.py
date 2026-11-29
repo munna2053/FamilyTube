@@ -127,6 +127,31 @@ class CandidateTests(unittest.TestCase):
         media_converter.dry_run(converter)
         self.assertFalse((self.media / WORK_DIR_NAME).exists())
 
+    def test_queue_rescans_between_files_takes_new_short_videos_first_and_moves_past_problems(self):
+        media = self.media
+        order = []
+
+        class Queue(StubConverter):
+            def convert(self, path, info, reason):
+                order.append(path.name)
+                if path.name == 'short.mp4':
+                    # A new download arrives while the backlog is being converted.
+                    (media / 'Songs/new.mp4').write_bytes(b'video')
+                    self.probes['new.mp4'] = info_new
+                    self.state['ok']['Songs/short.mp4'] = identity(path.stat())
+                    return 'converted'
+                if path.name == 'new.mp4':
+                    self.state['ok']['Songs/new.mp4'] = identity(path.stat())
+                    return 'converted'
+                if path.name == 'long.mp4':
+                    return 'deferred'  # Not enough disk space: skipped for this pass, not retried in a loop.
+                raise AssertionError(path.name)
+
+        info_new = info(duration=30)
+        queue = Queue(media, dict(self.probes))
+        self.assertEqual(queue.run_pass(), 2)
+        self.assertEqual(order, ['short.mp4', 'new.mp4', 'long.mp4'])
+
     def test_a_changed_original_is_never_replaced(self):
         source = self.media / 'Songs/long.mp4'
         temporary = self.media / 'new.mp4'

@@ -43,11 +43,11 @@ Ports 8000 (API), 8081 (MeTube web UI) and TCP 445 (SMB) are for the home networ
 
 ## Convert AV1 videos to H.264
 
-The phone's chip (Snapdragon `SM6225`) has hardware decoders for H.264 and HEVC only. The library's AV1 downloads are decoded in software, which slows starts and drains the battery. After `docker compose up -d --build` (which also applies MeTube's new H.264/720p download preference), preview and start the converter. It replaces originals in place; back up the media folder first if you may want the AV1 files back.
+The phone's chip (Snapdragon `SM6225`) has hardware decoders for H.264 and HEVC only. The library's AV1 downloads are decoded in software, which slows starts and drains the battery. The converter is part of the stack: `docker compose up -d --build` starts it with the others and it begins replacing AV1 originals in place right away, then keeps converting new non-H.264 downloads. The same command applies MeTube's new H.264/720p download preference. To see what it will convert first, or to back up the media folder if you may want the AV1 files back, do that before `up`. The dry run works before the stack is started.
 
 ```bash
 docker compose run --rm converter python -u backend/media_converter.py --media /media --dry-run
-docker compose --profile convert up -d converter
+docker compose up -d --build
 docker compose logs -f converter
 ```
 

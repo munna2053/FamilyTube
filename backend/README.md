@@ -76,23 +76,23 @@ Downloads require internet; serving the saved library and Samba access work enti
 
 ## Media converter (H.264, max 720p)
 
-`backend/media_converter.py` runs as the opt-in `converter` Compose service (profile `convert`). It replaces library videos that are not H.264, such as AV1, VP9 and HEVC, or that use 10-bit or other unusual pixel formats, with H.264 8-bit: shorter side at most 720 pixels (never upscaled), CRF 23, preset `medium`, MP4 index at the start, and a keyframe exactly at 0:10, where Shorts start. AAC, Opus and MP3 audio is copied; other audio becomes AAC 128 kb/s. This replaces originals in place, by the owner's decision of 2026-11-29. Only `.mp4`, `.m4v` and `.mov` are handled, because same-name replacement keeps catalog IDs, watch history and added dates; `.webm` files are left as they are.
+`backend/media_converter.py` runs as the always-on `converter` Compose service; it starts with `docker compose up -d`. It keeps looking for videos to convert, new downloads included, and replaces library videos that are not H.264, such as AV1, VP9 and HEVC, or that use 10-bit or other unusual pixel formats, with H.264 8-bit: shorter side at most 720 pixels (never upscaled), CRF 23, preset `medium`, MP4 index at the start, and a keyframe exactly at 0:10, where Shorts start. AAC, Opus and MP3 audio is copied; other audio becomes AAC 128 kb/s. This replaces originals in place, by the owner's decision of 2026-11-29. Only `.mp4`, `.m4v` and `.mov` are handled, because same-name replacement keeps catalog IDs, watch history and added dates; `.webm` files are left as they are.
 
-Safety: one file at a time, lowest CPU priority (`nice 19`, Compose `cpus` limit, x264 threads). Files changed in the last 10 minutes are skipped. A file is converted only if the disk has 1.5× its size plus 2 GB free. The new copy is written to `.familytube-convert/` on the same filesystem and must pass these checks before an atomic `os.replace`: H.264, `yuv420p`, short side ≤ 720, same audio presence, duration within 1 s or 0.5%, and its last seconds decodable. The original's permissions and timestamps are kept. The replacement is abandoned if the original changed meanwhile. Results are remembered in `.familytube-convert/state.json`: checked files are not probed again, and failed or unreadable files are not retried, until their size or times change. The backend scanner ignores that folder. Shortest videos go first, so Shorts benefit soonest.
+Safety: one file at a time, lowest CPU priority (`nice 19`, Compose `cpus` limit, x264 threads). Files changed in the last 10 minutes are skipped. A file is converted only if the disk has 1.5× its size plus 2 GB free. The new copy is written to `.familytube-convert/` on the same filesystem and must pass these checks before an atomic `os.replace`: H.264, `yuv420p`, short side ≤ 720, same audio presence, duration within 1 s or 0.5%, and its last seconds decodable. The original's permissions and timestamps are kept. The replacement is abandoned if the original changed meanwhile. Results are remembered in `.familytube-convert/state.json`: checked files are not probed again, and failed or unreadable files are not retried, until their size or times change. The backend scanner ignores that folder. The queue is shortest first, so Shorts benefit soonest, and the library is rescanned before each file: a download that arrives during a long backlog joins the queue in duration order rather than waiting for the backlog to finish. When nothing is waiting, the service checks again every 5 minutes. A file deferred for lack of disk space is retried on the next check; a failed file is not retried until it changes.
 
 Measured (2026-11-29, on an i5-14600K limited to 4 CPUs, not the server): a real 144 s AV1 1080p download went from 32.8 MB to 48.7 MB of H.264 720p (1.48×) in 43 s (3.3× realtime). 60 s samples of 1080p AV1 came out 1.3–1.5× larger; a 4K AV1 sample came out 0.31× its size. A Ryzen 5 3400G will be slower; each converted file logs its actual speed.
 
 ```bash
 # Preview: lists files, reasons, hours and current size; changes nothing.
 docker compose run --rm converter python -u backend/media_converter.py --media /media --dry-run
-# Start (continues in the background, rescans every 30 minutes for new files):
-docker compose --profile convert up -d converter
+# Runs with the stack (docker compose up -d) and keeps running; follow it with:
 docker compose logs -f converter
-# Stop at any time; an interrupted file is discarded and its original kept:
+# Pause at any time (an interrupted file is discarded and its original kept), then resume:
 docker compose stop converter
+docker compose start converter
 ```
 
-Options: `--crf`, `--preset`, `--max-short-side`, `--threads`, `--settle-minutes`, `--interval-minutes`, `--reserve-mb`, `--keyframe-at`, `--once`. `FAMILYTUBE_CONVERTER_CPUS` and `FAMILYTUBE_CONVERTER_THREADS` set the Compose limits (default 4 each). The service runs as `FAMILYTUBE_MEDIA_UID:GID`, MeTube's owner, so it can replace files; the API server keeps its read-only mount. A client already streaming a file at the moment it is replaced can fail on its next seek or reconnect; Retry plays the new file.
+Options: `--crf`, `--preset`, `--max-short-side`, `--threads`, `--settle-minutes` (default 10), `--interval-minutes` (default 5), `--reserve-mb`, `--keyframe-at`, `--once`. `FAMILYTUBE_CONVERTER_CPUS` and `FAMILYTUBE_CONVERTER_THREADS` set the Compose limits (default 4 each). The service runs as `FAMILYTUBE_MEDIA_UID:GID`, MeTube's owner, so it can replace files; the API server keeps its read-only mount. A client already streaming a file at the moment it is replaced can fail on its next seek or reconnect; Retry plays the new file.
 
 ## Samba media share
 

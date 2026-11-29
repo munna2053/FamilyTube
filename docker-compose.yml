@@ -89,12 +89,11 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Replaces AV1 and other non-H.264 library videos in place with verified H.264 (shorter side <= 720).
-  # Opt-in because it rewrites originals: preview with
+  # Always on: keeps finding AV1 and other non-H.264 library videos (new downloads included) and replaces
+  # each in place with verified H.264 (shorter side <= 720), shortest first. Preview without changes:
   #   docker compose run --rm converter python -u backend/media_converter.py --media /media --dry-run
-  # then start it with: docker compose --profile convert up -d converter
+  # Pause with: docker compose stop converter
   converter:
-    profiles: ["convert"]
     build:
       context: .
       dockerfile: backend/Dockerfile
